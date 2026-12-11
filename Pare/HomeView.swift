@@ -1,0 +1,275 @@
+import Photos
+import SwiftUI
+
+/// The landing page, built from standard iOS parts so it feels like opening
+/// the Photos app: a large title, an edge-to-edge grid of photos still to
+/// sort, then sections with the progress and a Utilities-style list of counts.
+struct HomeView: View {
+    @Environment(PhotoLibrary.self) private var library
+    @State private var sorting = false
+    @State private var showingReview = false
+    @State private var showingAlbumPicker = false
+    @State private var confirmingReset = false
+    @State private var hasAppeared = false
+
+    private let gridColumns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 4)
+    private let gridLimit = 24
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                photoGrid
+                VStack(alignment: .leading, spacing: 32) {
+                    progressSection
+                    countsSection
+                    sortingSection
+                }
+                .padding(.horizontal)
+                .padding(.top, 28)
+                .padding(.bottom, 24)
+            }
+        }
+        .background(Color(.systemBackground))
+        .tint(Color(.systemBlue))  // the standard iOS blue, as in Photos
+        .navigationTitle("Pare")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbar { optionsMenu }
+        .safeAreaInset(edge: .bottom) { sortButton }
+        .navigationDestination(isPresented: $sorting) {
+            SortView()
+        }
+        .sheet(isPresented: $showingReview) {
+            ReviewView()
+        }
+        .sheet(isPresented: $showingAlbumPicker) {
+            AlbumPickerView()
+        }
+        .confirmationDialog("Show kept photos again?", isPresented: $confirmingReset, titleVisibility: .visible) {
+            Button("Show Kept Photos Again") { library.startOver() }
+        } message: {
+            Text("Photos you kept or added to albums will come back to be sorted. Your albums, photos marked for deletion and your Deleted and Added to albums totals aren't changed.")
+        }
+        .onAppear {
+            // Coming back from sorting: pick up photos taken or deleted meanwhile.
+            if hasAppeared { library.reload() }
+            hasAppeared = true
+        }
+    }
+
+    // MARK: - Photo grid
+
+    private var upNext: [PHAsset] {
+        Array(library.queue.dropFirst(library.index).prefix(gridLimit))
+    }
+
+    private var photoGrid: some View {
+        VStack(spacing: 12) {
+            LazyVGrid(columns: gridColumns, spacing: 2) {
+                ForEach(upNext, id: \.localIdentifier) { asset in
+                    Button {
+                        sorting = true
+                    } label: {
+                        Color(.secondarySystemBackground)
+                            .aspectRatio(1, contentMode: .fit)
+                            .overlay {
+                                AssetImage(asset: asset,
+                                           targetSize: CGSize(width: 250, height: 250),
+                                           contentMode: .fill)
+                            }
+                            .clipped()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Photo to sort")
+                }
+            }
+
+            Text(gridCaption)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var gridCaption: String {
+        if library.remaining == 0 { return "All \(library.totalPhotos.formatted()) Photos Sorted" }
+        return "\(library.remaining.formatted()) Photos to Sort"
+    }
+
+    // MARK: - Progress
+
+    private var percent: Int {
+        // Round down so the page only says 100% when every photo is sorted.
+        Int((library.progress * 100).rounded(.down))
+    }
+
+    private var progressSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader("Progress")
+            Text("\(percent)%")
+                .font(.system(size: 48, weight: .bold))
+                .monospacedDigit()
+                .contentTransition(.numericText(value: Double(percent)))
+            ProgressView(value: library.progress)
+            Text("\(library.sortedCount.formatted()) of \(library.totalPhotos.formatted()) photos on this \(UIDevice.current.model) sorted")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .animation(.easeOut(duration: 0.4), value: library.progress)
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - Counts
+
+    private var countsSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionHeader("Summary")
+            VStack(spacing: 0) {
+                UtilityRow(symbol: "photo.on.rectangle", title: "Left to Sort", count: library.remaining)
+                UtilityRow(symbol: "heart", title: "Kept", count: library.keptInPlaceCount)
+                UtilityRow(symbol: "rectangle.stack", title: "Added to Albums", count: library.filedTotal)
+                UtilityRow(symbol: "trash", title: "Deleted", count: library.deletedCount, showsDivider: false)
+            }
+        }
+    }
+
+    private var sortingSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            sectionHeader("Sorting")
+            VStack(spacing: 0) {
+                Button {
+                    showingReview = true
+                } label: {
+                    UtilityRow(symbol: "trash.circle", title: "Marked for Deletion",
+                               count: library.toDelete.count, showsChevron: true)
+                }
+                .buttonStyle(.plain)
+                .disabled(library.toDelete.isEmpty)
+
+                Button {
+                    showingAlbumPicker = true
+                } label: {
+                    UtilityRow(symbol: "arrow.up.square", title: "Swipe-Up Album",
+                               detail: library.targetAlbum?.localizedTitle ?? "None",
+                               showsChevron: true, showsDivider: false)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.title2.bold())
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    // MARK: - Toolbar and button
+
+    private var optionsMenu: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Picker("Order", selection: Binding(get: { library.sortOrder },
+                                                   set: { library.sortOrder = $0 })) {
+                    ForEach(PhotoLibrary.SortOrder.allCases) { Text($0.rawValue).tag($0) }
+                }
+                Button("Choose Swipe-Up Album", systemImage: "rectangle.stack") {
+                    showingAlbumPicker = true
+                }
+                Divider()
+                Button("Show Kept Photos Again", systemImage: "arrow.counterclockwise") {
+                    confirmingReset = true
+                }
+                .disabled(library.keptCount == 0)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+            .accessibilityLabel("Options")
+        }
+    }
+
+    /// Always-visible call to action pinned to the bottom of the page.
+    private var sortButton: some View {
+        let finished = library.remaining == 0
+        let title = finished ? "All Photos Sorted"
+            : library.sortedCount == 0 ? "Start Sorting" : "Continue Sorting"
+
+        return VStack(spacing: 6) {
+            Button {
+                sorting = true
+            } label: {
+                Label(title, systemImage: finished ? "checkmark" : "rectangle.stack.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 34)
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .disabled(finished)
+
+            if !finished {
+                Text("\(library.remaining.formatted()) photos left")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.numericText(value: Double(library.remaining)))
+            }
+        }
+        .padding(.horizontal)
+        .padding(.top, 12)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+}
+
+/// A row like the Photos app's Utilities list: a blue icon, a title and a
+/// gray count or detail on the right.
+private struct UtilityRow: View {
+    let symbol: String
+    let title: String
+    var count: Int? = nil
+    var detail: String? = nil
+    var showsChevron = false
+    var showsDivider = true
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: symbol)
+                .font(.system(size: 20))
+                .foregroundStyle(.tint)
+                .frame(width: 28)
+            Text(title)
+                .font(.body)
+                .foregroundStyle(isEnabled ? .primary : .secondary)
+            Spacer(minLength: 8)
+            if let count {
+                Text(count.formatted())
+                    .font(.body)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.numericText(value: Double(count)))
+            }
+            if let detail {
+                Text(detail)
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .frame(minHeight: 48)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) {
+            if showsDivider {
+                Divider().padding(.leading, 42)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

@@ -1,0 +1,310 @@
+import Photos
+import SwiftUI
+
+enum Decision {
+    /// Keep the photo where it is.
+    case keep
+    /// Queue the photo for deletion.
+    case delete
+    /// Keep the photo and add it to the chosen album.
+    case album
+}
+
+/// Holds the queue of photos to review and the decisions made so far.
+/// Decisions are saved, so photos you've already reviewed don't come back
+/// and the delete queue survives closing the app.
+@MainActor
+@Observable
+final class PhotoLibrary {
+    enum SortOrder: String, CaseIterable, Identifiable {
+        case newest = "Newest first"
+        case oldest = "Oldest first"
+        case random = "Random"
+        var id: String { rawValue }
+    }
+
+    private(set) var authorization: PHAuthorizationStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+    private(set) var queue: [PHAsset] = []
+    private(set) var index = 0
+    private(set) var toDelete: [PHAsset] = []
+    private(set) var isLoading = false
+    private(set) var keptCount = 0
+    /// Photos in the library right now.
+    private(set) var totalPhotos = 0
+    /// Photos added to an album with a swipe up, all time. Never reset;
+    /// an undo takes one back off.
+    private(set) var filedTotal = 0
+    /// Photos deleted through the app, all time. Never reset.
+    private(set) var deletedCount = 0
+    /// Filed photos still counted as sorted. Resets with "Show Kept Photos
+    /// Again", since those photos go back in the queue; used only to split
+    /// the sorted photos into kept and filed.
+    private var filedCount = 0
+    var sortOrder: SortOrder = .newest {
+        didSet { if oldValue != sortOrder { reload() } }
+    }
+
+    /// Editable albums in the user's library, for the swipe-up action.
+    private(set) var albums: [PHAssetCollection] = []
+    /// Where a swipe up sends the photo.
+    private(set) var targetAlbum: PHAssetCollection?
+    /// A problem to show the user, such as an album that couldn't be updated.
+    var errorMessage: String?
+
+    private var history: [(asset: PHAsset, decision: Decision, album: PHAssetCollection?)] = []
+    private var keptIDs: Set<String>
+    private var pendingDeleteIDs: [String]
+
+    let imageManager = PHCachingImageManager()
+
+    private static let keptKey = "keptAssetIDs"
+    private static let pendingKey = "pendingDeleteAssetIDs"
+    private static let albumKey = "targetAlbumID"
+    private static let filedKey = "filedCount"
+    private static let filedTotalKey = "filedTotal"
+    private static let deletedKey = "deletedCount"
+
+    init() {
+        let defaults = UserDefaults.standard
+        keptIDs = Set(defaults.stringArray(forKey: Self.keptKey) ?? [])
+        pendingDeleteIDs = defaults.stringArray(forKey: Self.pendingKey) ?? []
+        keptCount = keptIDs.count
+        filedCount = defaults.integer(forKey: Self.filedKey)
+        // Before the all-time total existed, the sorting count was the only
+        // record of album adds, so start the total from it.
+        filedTotal = defaults.object(forKey: Self.filedTotalKey) as? Int ?? filedCount
+        deletedCount = defaults.integer(forKey: Self.deletedKey)
+        if hasAccess { reload() }
+    }
+
+    var hasAccess: Bool {
+        authorization == .authorized || authorization == .limited
+    }
+
+    var current: PHAsset? { index < queue.count ? queue[index] : nil }
+    var next: PHAsset? { index + 1 < queue.count ? queue[index + 1] : nil }
+    var remaining: Int { max(queue.count - index, 0) }
+    var canUndo: Bool { !history.isEmpty }
+
+    // MARK: - Progress
+
+    /// Photos on the device that have been kept, filed or marked for deletion.
+    var sortedCount: Int { max(totalPhotos - remaining, 0) }
+    /// Sorted photos kept in place (not filed, not marked).
+    var keptInPlaceCount: Int { max(sortedCount - toDelete.count - filedCount, 0) }
+    /// Share of the library sorted, from 0 to 1.
+    var progress: Double { totalPhotos == 0 ? 0 : Double(sortedCount) / Double(totalPhotos) }
+
+    func requestAccess() async {
+        authorization = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        if hasAccess { reload() }
+    }
+
+    func reload() {
+        // Only show a loading screen the first time; later refreshes are silent.
+        if totalPhotos == 0 { isLoading = true }
+        loadAlbums()
+        let excluded = keptIDs.union(pendingDeleteIDs)
+        let pendingIDs = pendingDeleteIDs
+        let order = sortOrder
+
+        Task.detached(priority: .userInitiated) {
+            let options = PHFetchOptions()
+            options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: order == .oldest)]
+            let result = PHAsset.fetchAssets(with: .image, options: options)
+
+            var assets: [PHAsset] = []
+            assets.reserveCapacity(result.count)
+            result.enumerateObjects { asset, _, _ in
+                if !excluded.contains(asset.localIdentifier) { assets.append(asset) }
+            }
+            if order == .random { assets.shuffle() }
+
+            let pending = PHAsset.fetchAssets(withLocalIdentifiers: pendingIDs, options: nil)
+            var pendingAssets: [PHAsset] = []
+            pending.enumerateObjects { asset, _, _ in pendingAssets.append(asset) }
+
+            let loadedAssets = assets
+            let loadedPending = pendingAssets
+            let total = result.count
+            await self.finishLoading(queue: loadedAssets, pending: loadedPending, total: total)
+        }
+    }
+
+    private func finishLoading(queue assets: [PHAsset], pending pendingAssets: [PHAsset], total: Int) {
+        totalPhotos = total
+        queue = assets
+        index = 0
+        history = []
+        toDelete = pendingAssets
+        // Drop IDs of photos that were deleted outside the app.
+        pendingDeleteIDs = pendingAssets.map(\.localIdentifier)
+        isLoading = false
+        save()
+        preheat()
+    }
+
+    // MARK: - Decisions
+
+    func decide(_ decision: Decision) {
+        guard let asset = current else { return }
+        var album: PHAssetCollection?
+        switch decision {
+        case .keep:
+            keptIDs.insert(asset.localIdentifier)
+        case .delete:
+            toDelete.append(asset)
+            pendingDeleteIDs.append(asset.localIdentifier)
+        case .album:
+            guard let target = targetAlbum else { return }
+            album = target
+            keptIDs.insert(asset.localIdentifier)
+            filedCount += 1
+            filedTotal += 1
+            change(asset, in: target, adding: true)
+        }
+        history.append((asset, decision, album))
+        index += 1
+        save()
+        preheat()
+    }
+
+    func undo() {
+        guard let last = history.popLast() else { return }
+        switch last.decision {
+        case .keep:
+            keptIDs.remove(last.asset.localIdentifier)
+        case .delete:
+            toDelete.removeAll { $0.localIdentifier == last.asset.localIdentifier }
+            pendingDeleteIDs.removeAll { $0 == last.asset.localIdentifier }
+        case .album:
+            keptIDs.remove(last.asset.localIdentifier)
+            filedCount = max(filedCount - 1, 0)
+            filedTotal = max(filedTotal - 1, 0)
+            if let album = last.album {
+                change(last.asset, in: album, adding: false)
+            }
+        }
+        index -= 1
+        save()
+    }
+
+    /// Takes a photo out of the delete queue and marks it as kept.
+    func rescue(_ asset: PHAsset) {
+        toDelete.removeAll { $0.localIdentifier == asset.localIdentifier }
+        pendingDeleteIDs.removeAll { $0 == asset.localIdentifier }
+        keptIDs.insert(asset.localIdentifier)
+        history.removeAll { $0.asset.localIdentifier == asset.localIdentifier }
+        save()
+    }
+
+    /// Deletes every queued photo. iOS asks for confirmation, and deleted
+    /// photos go to Recently Deleted, where they stay for 30 days.
+    func deleteQueued() async throws {
+        let assets = toDelete
+        guard !assets.isEmpty else { return }
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetChangeRequest.deleteAssets(assets as NSArray)
+        }
+        let deleted = Set(assets.map(\.localIdentifier))
+        toDelete.removeAll { deleted.contains($0.localIdentifier) }
+        pendingDeleteIDs.removeAll { deleted.contains($0) }
+        deletedCount += deleted.count
+        totalPhotos = max(totalPhotos - deleted.count, 0)
+        history.removeAll { deleted.contains($0.asset.localIdentifier) }
+        save()
+    }
+
+    /// Forgets all decisions, so every photo is shown again.
+    func startOver() {
+        // Photos marked for deletion stay marked, and the all-time totals stay.
+        keptIDs = []
+        filedCount = 0
+        save()
+        reload()
+    }
+
+    // MARK: - Albums
+
+    func loadAlbums() {
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "localizedTitle", ascending: true)]
+        let result = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: options)
+        var editable: [PHAssetCollection] = []
+        result.enumerateObjects { album, _, _ in
+            if album.canPerform(.addContent) { editable.append(album) }
+        }
+        albums = editable
+
+        let savedID = UserDefaults.standard.string(forKey: Self.albumKey)
+        targetAlbum = editable.first { $0.localIdentifier == savedID }
+    }
+
+    func setTargetAlbum(_ album: PHAssetCollection) {
+        targetAlbum = album
+        UserDefaults.standard.set(album.localIdentifier, forKey: Self.albumKey)
+    }
+
+    /// Creates an album in Photos and makes it the swipe-up target.
+    func createAlbum(named name: String) async throws {
+        final class IDBox: @unchecked Sendable { var id: String? }
+        let box = IDBox()
+        try await PHPhotoLibrary.shared().performChanges {
+            let request = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: name)
+            box.id = request.placeholderForCreatedAssetCollection.localIdentifier
+        }
+        loadAlbums()
+        if let id = box.id, let album = albums.first(where: { $0.localIdentifier == id }) {
+            setTargetAlbum(album)
+        }
+    }
+
+    private func change(_ asset: PHAsset, in album: PHAssetCollection, adding: Bool) {
+        let title = album.localizedTitle ?? "the album"
+        Task {
+            do {
+                try await PHPhotoLibrary.shared().performChanges {
+                    let request = PHAssetCollectionChangeRequest(for: album)
+                    if adding {
+                        request?.addAssets([asset] as NSArray)
+                    } else {
+                        request?.removeAssets([asset] as NSArray)
+                    }
+                }
+            } catch {
+                errorMessage = adding
+                    ? "Couldn't add the photo to \(title). \(error.localizedDescription)"
+                    : "Couldn't remove the photo from \(title). \(error.localizedDescription)"
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func save() {
+        keptCount = keptIDs.count
+        let defaults = UserDefaults.standard
+        defaults.set(Array(keptIDs), forKey: Self.keptKey)
+        defaults.set(pendingDeleteIDs, forKey: Self.pendingKey)
+        defaults.set(filedCount, forKey: Self.filedKey)
+        defaults.set(filedTotal, forKey: Self.filedTotalKey)
+        defaults.set(deletedCount, forKey: Self.deletedKey)
+    }
+
+    static let cardImageSize = CGSize(width: 1200, height: 1200)
+
+    /// Starts loading the next few photos so swiping feels instant.
+    private func preheat() {
+        let upcoming = Array(queue[min(index, queue.count)..<min(index + 5, queue.count)])
+        imageManager.startCachingImages(for: upcoming, targetSize: Self.cardImageSize,
+                                        contentMode: .aspectFit, options: Self.imageOptions)
+    }
+
+    static let imageOptions: PHImageRequestOptions = {
+        let options = PHImageRequestOptions()
+        options.deliveryMode = .opportunistic
+        options.isNetworkAccessAllowed = true  // fetch iCloud originals when needed
+        options.resizeMode = .fast
+        return options
+    }()
+}
