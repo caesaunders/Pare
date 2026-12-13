@@ -28,6 +28,10 @@ The simulator works too, but it only has a few sample photos.
 
 Pare works entirely on your device. It reads your photo library through Apple's Photos framework (PhotoKit) and doesn't upload, share or collect anything. Your sorting progress is stored on the device only.
 
+## Contributing
+
+Branch, commit, pull request and version naming rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Project structure
 
 ```
