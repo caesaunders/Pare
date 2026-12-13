@@ -57,7 +57,10 @@ type: description
 
 Keep the whole summary to 50 characters or fewer, and 72 at most.
 
-The repository's first commit is the one exception: its summary is just `Initial commit`, as in most repositories.
+Two kinds of commit are exceptions:
+
+- The repository's first commit, whose summary is just `Initial commit`, as in most repositories.
+- Merge commits into `develop`, which keep GitHub's default summary (see [Merge commit messages](#merge-commit-messages)).
 
 ### Types
 
@@ -108,9 +111,27 @@ Commit a bug fix and a new feature separately, so each can be reviewed or undone
 - **Title:** in the same format as a commit summary: `feat: add video support`.
 - **Description:** what changed and how it was tested, for example "Tested on iPhone 15, light and dark mode".
 - Merge only after the app builds and the change has been tried on a device or in the simulator.
-- **Into `develop`:** use **Squash and merge**, keeping the pull request title as the commit summary. Each feature then appears in `develop` as one commit with a clear summary.
-- **Into `main`:** use **Create a merge commit**, so the release keeps its full history.
+- Always merge with **Create a merge commit**, so every commit from the branch is kept and the merge shows where the branch came in.
 - Delete the branch after merging. GitHub offers a button for this.
+
+### Merge commit messages
+
+| Merging into | Summary | Description |
+|---|---|---|
+| `develop` | Keep GitHub's default: `Merge pull request #12 from caesaunders/feature/video-support` | Keep GitHub's default, which is the pull request title: `feat: add video support` |
+| `main` | Replace GitHub's default with the release: `release: v1.1.0 (#14)` | What the release includes, one line per change, taken from the `feat`, `fix` and `style` commits since the last release |
+
+Merges into `develop` happen often, and the branch name and pull request title already say what came in. Merges into `main` are releases, so their summary names the version, and `main`'s history reads as a list of releases.
+
+Example of a merge into `main`:
+
+```
+release: v1.1.0 (#14)
+
+- feat: add video support
+- feat: add checkmark option for keep button
+- fix: keep delete queue when deletion is cancelled
+```
 
 ## Versions
 
@@ -134,14 +155,14 @@ Versions follow [semantic versioning](https://semver.org): `MAJOR.MINOR.PATCH`.
 2. Create `feature/short-description` from `develop`.
 3. Make your changes, committing as you go with summaries like `feat: add video support`.
 4. Push the branch and open a pull request into `develop`, titled in the same format.
-5. **Squash and merge** it, then delete the branch.
+5. Merge it with **Create a merge commit**, keeping GitHub's default message, then delete the branch.
 
 ### Releasing a version
 
 1. Work out the version from the commit types since the last release (see [Versions](#versions)).
 2. Create `release/1.1.0` from `develop`.
 3. Set the version in Xcode and commit it as `release: v1.1.0`. Test on a device, fixing only small issues here, each as its own `fix:` commit.
-4. Open a pull request titled `release: v1.1.0` into `main`, and merge it with **Create a merge commit**.
+4. Open a pull request titled `release: v1.1.0` into `main`. Merge it with **Create a merge commit**, changing the summary to `release: v1.1.0 (#number)` and listing the release's changes in the description.
 5. Tag the merge commit on `main` as `v1.1.0`.
 6. Merge `main` back into `develop` so it has the release changes.
 
