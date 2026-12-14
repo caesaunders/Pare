@@ -8,16 +8,32 @@ struct OnboardingView: View {
     let onFinish: () -> Void
 
     @Environment(PhotoLibrary.self) private var library
+    @Environment(ProStore.self) private var pro
     @AppStorage(AppSettings.dailyGoalKey) private var dailyGoal = AppSettings.defaultDailyGoal
 
     enum Step: Int, CaseIterable {
-        case welcome, howItWorks, access, library, goal, plan
+        case welcome, howItWorks, access, library, goal, plan, paywall
+
+        /// Steps shown with page dots; the paywall is a screen of its own.
+        static var dotted: [Step] { allCases.filter { $0 != .paywall } }
     }
 
     @State private var step: Step = .welcome
     @State private var movingForward = true
 
     var body: some View {
+        ZStack {
+            if step == .paywall {
+                PaywallView(onClose: onFinish)
+                    .transition(.move(edge: .bottom))
+            } else {
+                steps
+            }
+        }
+        .animation(.easeInOut(duration: 0.3), value: step == .paywall)
+    }
+
+    private var steps: some View {
         VStack(spacing: 0) {
             topBar
             GeometryReader { geo in
@@ -49,7 +65,10 @@ struct OnboardingView: View {
     }
 
     private func advance() {
-        if let next = Step(rawValue: step.rawValue + 1) {
+        // Pro users have nothing to buy, so they skip the paywall.
+        if step == .plan && pro.isPro {
+            onFinish()
+        } else if let next = Step(rawValue: step.rawValue + 1) {
             go(to: next)
         } else {
             onFinish()
@@ -73,7 +92,7 @@ struct OnboardingView: View {
         .overlay {
             // Page dots, like the ones under a paged view.
             HStack(spacing: 6) {
-                ForEach(Step.allCases, id: \.self) { item in
+                ForEach(Step.dotted, id: \.self) { item in
                     Capsule()
                         .fill(item == step ? Color.primary : Color.secondary.opacity(0.3))
                         .frame(width: item == step ? 18 : 6, height: 6)
@@ -81,7 +100,7 @@ struct OnboardingView: View {
             }
             .animation(.easeInOut(duration: 0.3), value: step)
             .accessibilityElement()
-            .accessibilityLabel("Step \(step.rawValue + 1) of \(Step.allCases.count)")
+            .accessibilityLabel("Step \(step.rawValue + 1) of \(Step.dotted.count)")
         }
         .frame(height: 44)
         .padding(.horizontal, 8)
@@ -98,6 +117,7 @@ struct OnboardingView: View {
         case .library: librarySize
         case .goal: goalStep
         case .plan: plan
+        case .paywall: EmptyView()  // shown full screen in `body`
         }
     }
 
@@ -292,7 +312,7 @@ struct OnboardingView: View {
             if library.hasAccess { "Continue" }
             else if library.authorization == .notDetermined { "Allow Access" }
             else { "Open Settings" }
-        case .plan: "Start Sorting"
+        case .plan: pro.isPro ? "Start Sorting" : "Continue"
         default: "Continue"
         }
     }
