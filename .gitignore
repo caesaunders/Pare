@@ -12,3 +12,6 @@ DerivedData/
 # Swift Package Manager
 .swiftpm/
 .build/
+
+# Work-in-progress features, kept local until ready to move into the app
+features/
