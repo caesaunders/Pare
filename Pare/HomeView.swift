@@ -199,6 +199,7 @@ struct HomeView: View {
             } label: {
                 Label(title, systemImage: finished ? "checkmark" : "rectangle.stack.fill")
                     .font(.headline)
+                    .foregroundStyle(finished ? Color.secondary : Color.white)
                     .frame(maxWidth: .infinity, minHeight: 34)
             }
             .buttonStyle(.borderedProminent)
