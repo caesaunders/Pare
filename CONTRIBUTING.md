@@ -40,6 +40,14 @@ Branch names take the form `prefix/short-description`.
 | `feature/12-album-search` | `caitlin-new-stuff` | No prefix, and doesn't say what changed |
 | `chore/update-app-icon` | `feature/update-app-icon-and-fix-the-review-screen-crash` | Too long, and mixes two changes |
 
+## Local work in progress
+
+The `features/` folder at the top of the repository is for ideas and features that aren't ready to be committed: sketches, experiments, half-finished files. Git ignores it, so nothing in it is committed or pushed.
+
+- Files in `features/` aren't part of the Xcode project, so they aren't built into the app.
+- When a feature is ready, create a `feature/` branch from `develop`, move its files into `Pare/`, and commit them there as usual.
+- Because the folder is ignored, it isn't backed up to GitHub. Keep anything you can't afford to lose somewhere else as well.
+
 ## Commit messages
 
 Commit summaries follow [Conventional Commits](https://www.conventionalcommits.org), so the history shows at a glance what kind of change each commit is and how it affects the version.
