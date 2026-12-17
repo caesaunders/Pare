@@ -3,12 +3,21 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(PhotoLibrary.self) private var library
+    @AppStorage(AppSettings.onboardingKey) private var hasCompletedOnboarding = false
+    /// Set when onboarding ends, so the app goes straight into sorting.
+    @State private var startSortingOnLaunch = false
 
     var body: some View {
         ZStack {
             Theme.canvas.ignoresSafeArea()
 
-            if !library.hasAccess {
+            if !hasCompletedOnboarding {
+                OnboardingView {
+                    startSortingOnLaunch = library.hasAccess && library.remaining > 0
+                    withAnimation { hasCompletedOnboarding = true }
+                }
+                .transition(.opacity)
+            } else if !library.hasAccess {
                 accessView
             } else if library.isLoading {
                 VStack(spacing: Theme.Spacing.sm) {
@@ -19,7 +28,7 @@ struct ContentView: View {
                 }
             } else {
                 NavigationStack {
-                    HomeView()
+                    HomeView(startSorting: startSortingOnLaunch)
                 }
             }
         }

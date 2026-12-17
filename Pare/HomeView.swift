@@ -5,7 +5,12 @@ import SwiftUI
 /// the Photos app: a large title, an edge-to-edge grid of photos still to
 /// sort, then sections with the progress and a Utilities-style list of counts.
 struct HomeView: View {
+    /// Opens the swiping screen as soon as the page appears, after onboarding.
+    var startSorting = false
+
     @Environment(PhotoLibrary.self) private var library
+    @AppStorage(AppSettings.dailyGoalKey) private var dailyGoal = AppSettings.defaultDailyGoal
+    @State private var showingGoalPicker = false
     @State private var sorting = false
     @State private var showingReview = false
     @State private var showingAlbumPicker = false
@@ -44,6 +49,28 @@ struct HomeView: View {
         .sheet(isPresented: $showingAlbumPicker) {
             AlbumPickerView()
         }
+        .sheet(isPresented: $showingGoalPicker) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("How many photos do you want to sort each day?")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        GoalPicker(goal: $dailyGoal)
+                    }
+                    .padding()
+                }
+                .navigationTitle("Daily Goal")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showingGoalPicker = false }
+                    }
+                }
+            }
+            .tint(Color(.systemBlue))
+            .presentationDetents([.medium, .large])
+        }
         .confirmationDialog("Show kept photos again?", isPresented: $confirmingReset, titleVisibility: .visible) {
             Button("Show Kept Photos Again") { library.startOver() }
         } message: {
@@ -51,7 +78,11 @@ struct HomeView: View {
         }
         .onAppear {
             // Coming back from sorting: pick up photos taken or deleted meanwhile.
-            if hasAppeared { library.reload() }
+            if hasAppeared {
+                library.reload()
+            } else if startSorting {
+                sorting = true
+            }
             hasAppeared = true
         }
     }
@@ -146,6 +177,14 @@ struct HomeView: View {
                 .disabled(library.toDelete.isEmpty)
 
                 Button {
+                    showingGoalPicker = true
+                } label: {
+                    UtilityRow(symbol: "target", title: "Daily Goal",
+                               detail: "\(dailyGoal) a day", showsChevron: true)
+                }
+                .buttonStyle(.plain)
+
+                Button {
                     showingAlbumPicker = true
                 } label: {
                     UtilityRow(symbol: "arrow.up.square", title: "Swipe-Up Album",
@@ -199,6 +238,7 @@ struct HomeView: View {
             } label: {
                 Label(title, systemImage: finished ? "checkmark" : "rectangle.stack.fill")
                     .font(.headline)
+                    .foregroundStyle(finished ? Color.secondary : Color.white)
                     .frame(maxWidth: .infinity, minHeight: 34)
             }
             .buttonStyle(.borderedProminent)

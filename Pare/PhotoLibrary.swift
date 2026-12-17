@@ -224,6 +224,43 @@ final class PhotoLibrary {
         reload()
     }
 
+    // MARK: - Storage
+
+    /// Combined size of the photos in the library, in bytes, once measured.
+    private(set) var librarySize: Int64?
+    private(set) var isMeasuringSize = false
+
+    /// Adds up the file size of every photo. PhotoKit has no total, so this
+    /// reads each photo's resources, which takes a few seconds for a large
+    /// library. The sizes are of full-size originals: with iCloud Photos set
+    /// to optimize storage, some of them may be stored only in iCloud.
+    func measureLibrarySize() {
+        guard hasAccess, librarySize == nil, !isMeasuringSize else { return }
+        isMeasuringSize = true
+
+        Task.detached(priority: .utility) {
+            // `fileSize` isn't in the public API, so check before reading it.
+            let fileSize = NSSelectorFromString("fileSize")
+            var total: Int64 = 0
+            let assets = PHAsset.fetchAssets(with: .image, options: nil)
+            assets.enumerateObjects { asset, _, _ in
+                for resource in PHAssetResource.assetResources(for: asset)
+                    where resource.responds(to: fileSize) {
+                    if let size = resource.value(forKey: "fileSize") as? NSNumber {
+                        total += size.int64Value
+                    }
+                }
+            }
+            let measured = total
+            await self.finishMeasuring(measured)
+        }
+    }
+
+    private func finishMeasuring(_ bytes: Int64) {
+        librarySize = bytes
+        isMeasuringSize = false
+    }
+
     // MARK: - Albums
 
     func loadAlbums() {
