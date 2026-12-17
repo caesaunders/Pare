@@ -282,7 +282,7 @@ final class PhotoLibrary {
         UserDefaults.standard.set(album.localIdentifier, forKey: Self.albumKey)
     }
 
-    /// Creates an album in Photos and makes it the swipe-up target.
+    /// Creates an album in Photos and makes it the album a swipe up adds to.
     func createAlbum(named name: String) async throws {
         final class IDBox: @unchecked Sendable { var id: String? }
         let box = IDBox()

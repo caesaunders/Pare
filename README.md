@@ -42,7 +42,7 @@ Pare/
 ├── SortView.swift         The swiping screen
 ├── SwipeCard.swift        The draggable photo card and swipe feedback
 ├── ReviewView.swift       Grid of photos marked for deletion
-├── AlbumPickerView.swift  Choose or create the swipe-up album
+├── AlbumPickerView.swift  Choose or create the album a swipe up adds to
 ├── PhotoLibrary.swift     Photo loading, decisions, undo and saved progress
 ├── AssetImage.swift       Loads one photo from the library
 └── Theme.swift            Colors, type styles and button styles

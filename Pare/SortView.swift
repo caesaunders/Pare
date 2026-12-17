@@ -194,7 +194,7 @@ struct SortView: View {
         }
         .buttonStyle(PressScaleStyle())
         .disabled(library.current == nil)
-        .accessibilityLabel("Swipe-up album: \(library.targetAlbum?.localizedTitle ?? "none chosen")")
+        .accessibilityLabel("Swipe up adds to: \(library.targetAlbum?.localizedTitle ?? "no album chosen")")
         .accessibilityHint("Choose a different album")
     }
 

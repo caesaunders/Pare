@@ -57,7 +57,7 @@ struct AlbumPickerView: View {
 
     private var header: some View {
         ZStack {
-            Text("Swipe-up album")
+            Text("Add to Album")
                 .textStyle(.tagline)
             HStack {
                 Spacer()

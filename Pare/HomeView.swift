@@ -202,7 +202,7 @@ struct HomeView: View {
                 Button {
                     showingAlbumPicker = true
                 } label: {
-                    UtilityRow(symbol: "arrow.up.square", title: "Swipe-Up Album",
+                    UtilityRow(symbol: "arrow.up.square", title: "Add to Album",
                                detail: library.targetAlbum?.localizedTitle ?? "None",
                                showsChevron: true, showsDivider: false)
                 }
@@ -226,7 +226,7 @@ struct HomeView: View {
                                                    set: { library.sortOrder = $0 })) {
                     ForEach(PhotoLibrary.SortOrder.allCases) { Text($0.rawValue).tag($0) }
                 }
-                Button("Choose Swipe-Up Album", systemImage: "rectangle.stack") {
+                Button("Choose Album for Swipe Up", systemImage: "rectangle.stack") {
                     showingAlbumPicker = true
                 }
                 Divider()
