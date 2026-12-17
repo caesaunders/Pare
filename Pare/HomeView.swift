@@ -16,6 +16,7 @@ struct HomeView: View {
     @State private var sorting = false
     @State private var showingReview = false
     @State private var showingAlbumPicker = false
+    @State private var showingSortFrom = false
     @State private var confirmingReset = false
     @State private var hasAppeared = false
 
@@ -50,6 +51,9 @@ struct HomeView: View {
         }
         .sheet(isPresented: $showingAlbumPicker) {
             AlbumPickerView()
+        }
+        .sheet(isPresented: $showingSortFrom) {
+            SortFromPickerView()
         }
         .fullScreenCover(isPresented: $showingPaywall) {
             PaywallView { showingPaywall = false }
@@ -126,7 +130,16 @@ struct HomeView: View {
         }
     }
 
+    private var sourceTitle: String? {
+        library.sourceAlbum.map { $0.localizedTitle ?? "Album" }
+    }
+
     private var gridCaption: String {
+        if let sourceTitle {
+            return library.remaining == 0
+                ? "\(sourceTitle) Sorted"
+                : "\(library.remaining.formatted()) Photos to Sort in \(sourceTitle)"
+        }
         if library.remaining == 0 { return "All \(library.totalPhotos.formatted()) Photos Sorted" }
         return "\(library.remaining.formatted()) Photos to Sort"
     }
@@ -160,7 +173,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 6) {
             sectionHeader("Summary")
             VStack(spacing: 0) {
-                UtilityRow(symbol: "photo.on.rectangle", title: "Left to Sort", count: library.remaining)
+                UtilityRow(symbol: "photo.on.rectangle", title: "Left to Sort", count: library.libraryRemaining)
                 UtilityRow(symbol: "heart", title: "Kept", count: library.keptInPlaceCount)
                 UtilityRow(symbol: "rectangle.stack", title: "Added to Albums", count: library.filedTotal)
                 UtilityRow(symbol: "trash", title: "Deleted", count: library.deletedCount, showsDivider: false)
@@ -172,6 +185,14 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 6) {
             sectionHeader("Sorting")
             VStack(spacing: 0) {
+                Button {
+                    showingSortFrom = true
+                } label: {
+                    UtilityRow(symbol: "photo.on.rectangle.angled", title: "Sort From",
+                               detail: sourceTitle ?? "All Photos", showsChevron: true)
+                }
+                .buttonStyle(.plain)
+
                 Button {
                     showingReview = true
                 } label: {
@@ -226,6 +247,9 @@ struct HomeView: View {
                                                    set: { library.sortOrder = $0 })) {
                     ForEach(PhotoLibrary.SortOrder.allCases) { Text($0.rawValue).tag($0) }
                 }
+                Button("Choose Photos to Sort", systemImage: "photo.on.rectangle.angled") {
+                    showingSortFrom = true
+                }
                 Button("Choose Album for Swipe Up", systemImage: "rectangle.stack") {
                     showingAlbumPicker = true
                 }
@@ -244,7 +268,7 @@ struct HomeView: View {
     /// Always-visible call to action pinned to the bottom of the page.
     private var sortButton: some View {
         let finished = library.remaining == 0
-        let title = finished ? "All Photos Sorted"
+        let title = finished ? (sourceTitle == nil ? "All Photos Sorted" : "Album Sorted")
             : library.sortedCount == 0 ? "Start Sorting" : "Continue Sorting"
 
         return VStack(spacing: 6) {
@@ -262,7 +286,9 @@ struct HomeView: View {
             .disabled(finished)
 
             if !finished {
-                Text("\(library.remaining.formatted()) photos left")
+                Text(sourceTitle.map { "\(library.remaining.formatted()) photos left in \($0)" }
+                     ?? "\(library.remaining.formatted()) photos left")
+                    .lineLimit(1)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .contentTransition(.numericText(value: Double(library.remaining)))

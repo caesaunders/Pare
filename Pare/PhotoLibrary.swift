@@ -48,11 +48,16 @@ final class PhotoLibrary {
     private(set) var albums: [PHAssetCollection] = []
     /// Where a swipe up sends the photo.
     private(set) var targetAlbum: PHAssetCollection?
+    /// The album being sorted, or nil to sort the whole library.
+    private(set) var sourceAlbum: PHAssetCollection?
     /// A problem to show the user, such as an album that couldn't be updated.
     var errorMessage: String?
 
     private var history: [(asset: PHAsset, decision: Decision, album: PHAssetCollection?)] = []
     private var keptIDs: Set<String>
+    /// Unsorted photos that aren't in the queue because they're outside the
+    /// album being sorted. Keeps the library-wide progress right.
+    private var unsortedElsewhere = 0
     private var pendingDeleteIDs: [String]
 
     let imageManager = PHCachingImageManager()
@@ -60,6 +65,7 @@ final class PhotoLibrary {
     private static let keptKey = "keptAssetIDs"
     private static let pendingKey = "pendingDeleteAssetIDs"
     private static let albumKey = "targetAlbumID"
+    private static let sourceKey = "sourceAlbumID"
     private static let filedKey = "filedCount"
     private static let filedTotalKey = "filedTotal"
     private static let deletedKey = "deletedCount"
@@ -83,13 +89,16 @@ final class PhotoLibrary {
 
     var current: PHAsset? { index < queue.count ? queue[index] : nil }
     var next: PHAsset? { index + 1 < queue.count ? queue[index + 1] : nil }
+    /// Photos left to sort in the album being sorted, or the whole library.
     var remaining: Int { max(queue.count - index, 0) }
+    /// Photos left to sort in the whole library.
+    var libraryRemaining: Int { remaining + unsortedElsewhere }
     var canUndo: Bool { !history.isEmpty }
 
     // MARK: - Progress
 
     /// Photos on the device that have been kept, filed or marked for deletion.
-    var sortedCount: Int { max(totalPhotos - remaining, 0) }
+    var sortedCount: Int { max(totalPhotos - libraryRemaining, 0) }
     /// Sorted photos kept in place (not filed, not marked).
     var keptInPlaceCount: Int { max(sortedCount - toDelete.count - filedCount, 0) }
     /// Share of the library sorted, from 0 to 1.
@@ -107,6 +116,7 @@ final class PhotoLibrary {
         let excluded = keptIDs.union(pendingDeleteIDs)
         let pendingIDs = pendingDeleteIDs
         let order = sortOrder
+        let sourceID = UserDefaults.standard.string(forKey: Self.sourceKey)
 
         Task.detached(priority: .userInitiated) {
             let options = PHFetchOptions()
@@ -118,6 +128,24 @@ final class PhotoLibrary {
             result.enumerateObjects { asset, _, _ in
                 if !excluded.contains(asset.localIdentifier) { assets.append(asset) }
             }
+
+            // Sorting one album: queue only its photos, and remember how many
+            // unsorted photos are left elsewhere for the overall progress.
+            var source: PHAssetCollection?
+            var elsewhere = 0
+            if let sourceID,
+               let album = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [sourceID],
+                                                                   options: nil).firstObject {
+                options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+                let inAlbum = PHAsset.fetchAssets(in: album, options: options)
+                var albumAssets: [PHAsset] = []
+                inAlbum.enumerateObjects { asset, _, _ in
+                    if !excluded.contains(asset.localIdentifier) { albumAssets.append(asset) }
+                }
+                elsewhere = max(assets.count - albumAssets.count, 0)
+                assets = albumAssets
+                source = album
+            }
             if order == .random { assets.shuffle() }
 
             let pending = PHAsset.fetchAssets(withLocalIdentifiers: pendingIDs, options: nil)
@@ -127,13 +155,21 @@ final class PhotoLibrary {
             let loadedAssets = assets
             let loadedPending = pendingAssets
             let total = result.count
-            await self.finishLoading(queue: loadedAssets, pending: loadedPending, total: total)
+            let loadedSource = source
+            let loadedElsewhere = elsewhere
+            await self.finishLoading(queue: loadedAssets, pending: loadedPending, total: total,
+                                     source: loadedSource, elsewhere: loadedElsewhere)
         }
     }
 
-    private func finishLoading(queue assets: [PHAsset], pending pendingAssets: [PHAsset], total: Int) {
+    private func finishLoading(queue assets: [PHAsset], pending pendingAssets: [PHAsset], total: Int,
+                               source: PHAssetCollection?, elsewhere: Int) {
         totalPhotos = total
         queue = assets
+        sourceAlbum = source
+        unsortedElsewhere = elsewhere
+        // The album was deleted: go back to sorting the whole library.
+        if source == nil { UserDefaults.standard.removeObject(forKey: Self.sourceKey) }
         index = 0
         history = []
         toDelete = pendingAssets
@@ -275,6 +311,35 @@ final class PhotoLibrary {
 
         let savedID = UserDefaults.standard.string(forKey: Self.albumKey)
         targetAlbum = editable.first { $0.localIdentifier == savedID }
+    }
+
+    /// Chooses an album to sort, or nil for the whole library.
+    func setSourceAlbum(_ album: PHAssetCollection?) {
+        guard album?.localIdentifier != sourceAlbum?.localIdentifier else { return }
+        UserDefaults.standard.set(album?.localIdentifier, forKey: Self.sourceKey)
+        sourceAlbum = album
+        reload()
+    }
+
+    /// Albums that can be sorted: Favorites, then the user's own albums.
+    /// Apple's other smart albums, such as Screenshots, are left out.
+    func sortableAlbums() -> [PHAssetCollection] {
+        var result: [PHAssetCollection] = []
+        PHAssetCollection.fetchAssetCollections(with: .smartAlbum, subtype: .smartAlbumFavorites, options: nil)
+            .enumerateObjects { album, _, _ in result.append(album) }
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "localizedTitle", ascending: true)]
+        PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: options)
+            .enumerateObjects { album, _, _ in result.append(album) }
+        return result
+    }
+
+    /// Photos in an album, newest first, not counting videos.
+    static func photos(in album: PHAssetCollection) -> PHFetchResult<PHAsset> {
+        let options = PHFetchOptions()
+        options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        return PHAsset.fetchAssets(in: album, options: options)
     }
 
     func setTargetAlbum(_ album: PHAssetCollection) {
