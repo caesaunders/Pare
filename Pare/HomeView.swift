@@ -9,6 +9,8 @@ struct HomeView: View {
     var startSorting = false
 
     @Environment(PhotoLibrary.self) private var library
+    @Environment(ProStore.self) private var pro
+    @State private var showingPaywall = false
     @AppStorage(AppSettings.dailyGoalKey) private var dailyGoal = AppSettings.defaultDailyGoal
     @State private var showingGoalPicker = false
     @State private var sorting = false
@@ -48,6 +50,9 @@ struct HomeView: View {
         }
         .sheet(isPresented: $showingAlbumPicker) {
             AlbumPickerView()
+        }
+        .fullScreenCover(isPresented: $showingPaywall) {
+            PaywallView { showingPaywall = false }
         }
         .sheet(isPresented: $showingGoalPicker) {
             NavigationStack {
@@ -175,6 +180,16 @@ struct HomeView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(library.toDelete.isEmpty)
+
+                if !pro.isPro {
+                    Button {
+                        showingPaywall = true
+                    } label: {
+                        UtilityRow(symbol: "sparkles", title: "Pare Pro",
+                                   detail: "Upgrade", showsChevron: true)
+                    }
+                    .buttonStyle(.plain)
+                }
 
                 Button {
                     showingGoalPicker = true
