@@ -47,7 +47,7 @@ extension PhotoCard where Overlay == EmptyView {
 /// to the chosen album.
 struct SwipeCard: View {
     let asset: PHAsset
-    /// The swipe-up album, or nil if none is chosen yet.
+    /// The album a swipe up adds to, or nil if none is chosen yet.
     let albumName: String?
     /// Set by the buttons to fling the card away without dragging.
     @Binding var fling: Decision?
