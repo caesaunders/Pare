@@ -247,11 +247,26 @@ struct HomeView: View {
                                                    set: { library.sortOrder = $0 })) {
                     ForEach(PhotoLibrary.SortOrder.allCases) { Text($0.rawValue).tag($0) }
                 }
-                Button("Choose Photos to Sort", systemImage: "photo.on.rectangle.angled") {
+                // Named like the rows on the page, with the current choice below.
+                Button {
                     showingSortFrom = true
+                } label: {
+                    Label {
+                        Text("Sort From")
+                        Text(sourceTitle ?? "All Photos")
+                    } icon: {
+                        Image(systemName: "photo.on.rectangle.angled")
+                    }
                 }
-                Button("Choose Album for Swipe Up", systemImage: "rectangle.stack") {
+                Button {
                     showingAlbumPicker = true
+                } label: {
+                    Label {
+                        Text("Add to Album")
+                        Text(library.targetAlbum?.localizedTitle ?? "None")
+                    } icon: {
+                        Image(systemName: "arrow.up.square")
+                    }
                 }
                 Divider()
                 Button("Show Kept Photos Again", systemImage: "arrow.counterclockwise") {
