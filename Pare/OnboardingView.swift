@@ -172,6 +172,10 @@ struct OnboardingView: View {
                 Text(library.totalPhotos == 1 ? "photo in your library" : "photos in your library")
                     .font(.title3)
                     .foregroundStyle(.secondary)
+                if library.totalPhotos > 0 {
+                    storageRow
+                        .padding(.top, 20)
+                }
                 Text(libraryMessage)
                     .font(.body)
                     .foregroundStyle(.secondary)
@@ -181,6 +185,42 @@ struct OnboardingView: View {
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .combine)
         }
+    }
+
+    /// How much space the photos take up at full size, measured in the background.
+    private var storageRow: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "internaldrive")
+                .font(.title2)
+                .foregroundStyle(.tint)
+                .frame(width: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Library size")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                if let size = library.librarySize {
+                    Text("About \(size.formatted(.byteCount(style: .file)))")
+                        .font(.title2.bold())
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                } else {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Measuring…")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(minHeight: 34)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .background(Color(.secondarySystemBackground),
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .animation(.easeOut(duration: 0.3), value: library.librarySize)
+        .onAppear { library.measureLibrarySize() }
     }
 
     private var libraryMessage: String {
