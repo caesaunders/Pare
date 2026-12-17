@@ -33,9 +33,13 @@ struct GoalPicker: View {
                 Text(title)
                     .font(.body)
                     .foregroundStyle(.primary)
-                Text(detail)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                // The time estimate shows only for the chosen goal.
+                if isSelected {
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .transition(.opacity)
+                }
             }
             Spacer()
             if isSelected {
@@ -47,6 +51,7 @@ struct GoalPicker: View {
         .padding(.horizontal, 16)
         .frame(minHeight: 60)
         .contentShape(Rectangle())
+        .animation(.easeOut(duration: 0.2), value: isSelected)
     }
 
     private var customRow: some View {
