@@ -52,6 +52,14 @@ final class PhotoLibrary {
     private(set) var sourceAlbum: PHAssetCollection?
     /// A problem to show the user, such as an album that couldn't be updated.
     var errorMessage: String?
+    /// Set when a widget asks to start sorting; the home page opens the
+    /// sorting screen and clears it.
+    var sortRequested = false
+    /// A photo to put first in line once the library has loaded.
+    private var pendingFrontPhotoID: String?
+    private var loadsInProgress = 0
+    /// The widget update in progress, so a newer one can replace it.
+    @ObservationIgnored var widgetRefresh: Task<Void, Never>?
 
     private var history: [(asset: PHAsset, decision: Decision, album: PHAssetCollection?)] = []
     private var keptIDs: Set<String>
@@ -112,6 +120,7 @@ final class PhotoLibrary {
     func reload() {
         // Only show a loading screen the first time; later refreshes are silent.
         if totalPhotos == 0 { isLoading = true }
+        loadsInProgress += 1
         loadAlbums()
         let excluded = keptIDs.union(pendingDeleteIDs)
         let pendingIDs = pendingDeleteIDs
@@ -176,7 +185,43 @@ final class PhotoLibrary {
         // Drop IDs of photos that were deleted outside the app.
         pendingDeleteIDs = pendingAssets.map(\.localIdentifier)
         isLoading = false
+        loadsInProgress = max(loadsInProgress - 1, 0)
+        if loadsInProgress == 0, let photoID = pendingFrontPhotoID {
+            pendingFrontPhotoID = nil
+            moveToFront(photoID: photoID)
+        }
         save()
+        preheat()
+        refreshWidgets()
+    }
+
+    // MARK: - Opening from a widget
+
+    /// Opens the sorting screen, starting with the given photo if it still
+    /// needs sorting.
+    func openForSorting(photoID: String?) {
+        if let photoID {
+            if loadsInProgress > 0 {
+                pendingFrontPhotoID = photoID  // put first once loading finishes
+            } else {
+                moveToFront(photoID: photoID)
+            }
+        }
+        sortRequested = true
+    }
+
+    private func moveToFront(photoID: String) {
+        if let position = queue.indices.dropFirst(index).first(where: { queue[$0].localIdentifier == photoID }) {
+            let asset = queue.remove(at: position)
+            queue.insert(asset, at: index)
+        } else if !keptIDs.contains(photoID), !pendingDeleteIDs.contains(photoID),
+                  let asset = PHAsset.fetchAssets(withLocalIdentifiers: [photoID], options: nil).firstObject,
+                  asset.mediaType == .image {
+            // Outside the album being sorted: sort it now, and stop counting
+            // it with the photos left elsewhere.
+            queue.insert(asset, at: index)
+            unsortedElsewhere = max(unsortedElsewhere - 1, 0)
+        }
         preheat()
     }
 
@@ -249,6 +294,7 @@ final class PhotoLibrary {
         totalPhotos = max(totalPhotos - deleted.count, 0)
         history.removeAll { deleted.contains($0.asset.localIdentifier) }
         save()
+        refreshWidgets()
     }
 
     /// Forgets all decisions, so every photo is shown again.
@@ -391,6 +437,7 @@ final class PhotoLibrary {
         defaults.set(filedCount, forKey: Self.filedKey)
         defaults.set(filedTotal, forKey: Self.filedTotalKey)
         defaults.set(deletedCount, forKey: Self.deletedKey)
+        saveWidgetCounts()
     }
 
     static let cardImageSize = CGSize(width: 1200, height: 1200)

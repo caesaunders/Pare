@@ -11,6 +11,7 @@ Pare is an iPhone app for clearing out your photo library one photo at a time. S
 - **Progress:** a home page in the style of the Photos app shows how much of your library you've sorted, with counts for kept, added to albums and deleted.
 - **Picks up where you left off:** decisions are saved on the device, so photos you've already sorted don't come back.
 - **Sort order:** newest first, oldest first or random.
+- **Widgets:** a Progress widget for the Home Screen and Lock Screen, and an Up Next widget that shows a photo still to sort. Tap the photo to sort it straight away.
 
 ## Requirements
 
@@ -20,14 +21,15 @@ Pare is an iPhone app for clearing out your photo library one photo at a time. S
 ## Running it
 
 1. Open `Pare.xcodeproj` in Xcode.
-2. Select the **Pare** target, open **Signing & Capabilities** and choose your team. If Xcode says the bundle ID is taken, change `com.placeholder.pare` to something unique.
-3. Pick your iPhone as the run destination and press **⌘R**.
+2. Select the **Pare** target, open **Signing & Capabilities** and choose your team. Do the same for the **PareWidget** target. If Xcode says the bundle ID is taken, change `com.placeholder.pare` to something unique, and the widget's to the same ID followed by `.widget`.
+3. The app and widget share data through the App Group `group.com.placeholder.pare`. If you change the bundle IDs, change the App Group in both targets' **App Groups** capability and in `Shared/WidgetSnapshot.swift` to match.
+4. Pick your iPhone as the run destination and press **⌘R**.
 
 The simulator works too, but it only has a few sample photos.
 
 ## Privacy
 
-Pare works entirely on your device. It reads your photo library through Apple's Photos framework (PhotoKit) and doesn't upload, share or collect anything. Your sorting progress is stored on the device only.
+Pare works entirely on your device. It reads your photo library through Apple's Photos framework (PhotoKit) and doesn't upload, share or collect anything. Your sorting progress is stored on the device only. The widgets read a copy of your counts and a few small photo copies that Pare saves in its own storage on the device.
 
 ## Contributing
 
@@ -36,7 +38,7 @@ Branch, commit, pull request and version naming rules are in [CONTRIBUTING.md](C
 ## Project structure
 
 ```
-Pare/
+Pare/                         The app
 ├── PareApp.swift             App entry point
 ├── ContentView.swift         Photo access screens, then the home page
 ├── HomeView.swift            Home page: photo grid, progress and counts
@@ -45,7 +47,19 @@ Pare/
 ├── ReviewView.swift          Grid of photos marked for deletion
 ├── AlbumPickerView.swift     Choose or create the album a swipe up adds to
 ├── SortFromPickerView.swift  Choose the whole library or an album to sort
+├── OnboardingView.swift      First-launch steps, photo access and daily goal
+├── GoalPicker.swift          The daily goal list
+├── PaywallView.swift         The Pare Pro screen
+├── ProStore.swift            Pare Pro plans and purchases (not turned on yet)
+├── AppSettings.swift         Saved preferences and their defaults
 ├── PhotoLibrary.swift        Photo loading, decisions, undo and saved progress
+├── WidgetUpdater.swift       Saves what the widgets show and reloads them
 ├── AssetImage.swift          Loads one photo from the library
 └── Theme.swift               Colors, type styles and button styles
+PareWidget/                   The widget extension
+├── PareWidgetBundle.swift    Lists the widgets
+├── ProgressWidget.swift      Library progress, Home Screen and Lock Screen
+└── UpNextWidget.swift        A photo waiting to be sorted
+Shared/                       Code used by both the app and the widgets
+└── WidgetSnapshot.swift      The saved counts and photos the widgets read
 ```
