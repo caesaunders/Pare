@@ -6,6 +6,7 @@ struct ContentView: View {
     @AppStorage(AppSettings.onboardingKey) private var hasCompletedOnboarding = false
     /// Set when onboarding ends, so the app goes straight into sorting.
     @State private var startSortingOnLaunch = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
@@ -34,6 +35,16 @@ struct ContentView: View {
         }
         .foregroundStyle(Theme.ink)
         .tint(Theme.primary)
+        .onOpenURL { url in
+            // A tap on the Up Next widget opens sorting with that photo first.
+            let request = WidgetShared.sortRequest(from: url)
+            guard request.isSort, hasCompletedOnboarding, library.hasAccess else { return }
+            library.openForSorting(photoID: request.photoID)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // Pick fresh Up Next photos so the widget doesn't show ones just sorted.
+            if phase == .background { library.refreshWidgets() }
+        }
         .alert("Something went wrong", isPresented: Binding(
             get: { library.errorMessage != nil },
             set: { if !$0 { library.errorMessage = nil } }

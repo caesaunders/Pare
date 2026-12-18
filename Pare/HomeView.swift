@@ -93,7 +93,16 @@ struct HomeView: View {
                 sorting = true
             }
             hasAppeared = true
+            openSortingIfRequested()
         }
+        .onChange(of: library.sortRequested) { openSortingIfRequested() }
+    }
+
+    /// Opens the sorting screen when a widget asked for it.
+    private func openSortingIfRequested() {
+        guard library.sortRequested else { return }
+        library.sortRequested = false
+        sorting = true
     }
 
     // MARK: - Photo grid
