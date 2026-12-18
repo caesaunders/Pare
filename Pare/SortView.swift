@@ -95,8 +95,9 @@ struct SortView: View {
             .accessibilityLabel("Home")
             Spacer()
             VStack(spacing: 2) {
-                Text("Pare")
+                Text(library.sourceAlbum?.localizedTitle ?? "Pare")
                     .textStyle(.tagline)
+                    .lineLimit(1)
                 Text(statusLine)
                     .textStyle(.caption)
                     .foregroundStyle(Theme.inkMuted)
@@ -194,7 +195,7 @@ struct SortView: View {
         }
         .buttonStyle(PressScaleStyle())
         .disabled(library.current == nil)
-        .accessibilityLabel("Swipe-up album: \(library.targetAlbum?.localizedTitle ?? "none chosen")")
+        .accessibilityLabel("Swipe up adds to: \(library.targetAlbum?.localizedTitle ?? "no album chosen")")
         .accessibilityHint("Choose a different album")
     }
 
@@ -202,9 +203,12 @@ struct SortView: View {
         VStack(spacing: Theme.Spacing.md) {
             Text("All caught up.")
                 .textStyle(.display)
+            let reviewed = library.sourceAlbum == nil
+                ? "You've reviewed every photo."
+                : "You've reviewed every photo in \(library.sourceAlbum?.localizedTitle ?? "this album")."
             Text(library.toDelete.isEmpty
-                 ? "You've reviewed every photo."
-                 : "You've reviewed every photo. Look over the \(library.toDelete.count) you marked, then delete them.")
+                 ? reviewed
+                 : "\(reviewed) Look over the \(library.toDelete.count) you marked, then delete them.")
                 .textStyle(.body)
                 .foregroundStyle(Theme.inkMuted)
             if !library.toDelete.isEmpty {

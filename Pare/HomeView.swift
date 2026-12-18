@@ -5,10 +5,18 @@ import SwiftUI
 /// the Photos app: a large title, an edge-to-edge grid of photos still to
 /// sort, then sections with the progress and a Utilities-style list of counts.
 struct HomeView: View {
+    /// Opens the swiping screen as soon as the page appears, after onboarding.
+    var startSorting = false
+
     @Environment(PhotoLibrary.self) private var library
+    @Environment(ProStore.self) private var pro
+    @State private var showingPaywall = false
+    @AppStorage(AppSettings.dailyGoalKey) private var dailyGoal = AppSettings.defaultDailyGoal
+    @State private var showingGoalPicker = false
     @State private var sorting = false
     @State private var showingReview = false
     @State private var showingAlbumPicker = false
+    @State private var showingSortFrom = false
     @State private var confirmingReset = false
     @State private var hasAppeared = false
 
@@ -44,6 +52,34 @@ struct HomeView: View {
         .sheet(isPresented: $showingAlbumPicker) {
             AlbumPickerView()
         }
+        .sheet(isPresented: $showingSortFrom) {
+            SortFromPickerView()
+        }
+        .fullScreenCover(isPresented: $showingPaywall) {
+            PaywallView { showingPaywall = false }
+        }
+        .sheet(isPresented: $showingGoalPicker) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("How many photos do you want to sort each day?")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        GoalPicker(goal: $dailyGoal)
+                    }
+                    .padding()
+                }
+                .navigationTitle("Daily Goal")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showingGoalPicker = false }
+                    }
+                }
+            }
+            .tint(Color(.systemBlue))
+            .presentationDetents([.medium, .large])
+        }
         .confirmationDialog("Show kept photos again?", isPresented: $confirmingReset, titleVisibility: .visible) {
             Button("Show Kept Photos Again") { library.startOver() }
         } message: {
@@ -51,9 +87,22 @@ struct HomeView: View {
         }
         .onAppear {
             // Coming back from sorting: pick up photos taken or deleted meanwhile.
-            if hasAppeared { library.reload() }
+            if hasAppeared {
+                library.reload()
+            } else if startSorting {
+                sorting = true
+            }
             hasAppeared = true
+            openSortingIfRequested()
         }
+        .onChange(of: library.sortRequested) { openSortingIfRequested() }
+    }
+
+    /// Opens the sorting screen when a widget asked for it.
+    private func openSortingIfRequested() {
+        guard library.sortRequested else { return }
+        library.sortRequested = false
+        sorting = true
     }
 
     // MARK: - Photo grid
@@ -90,7 +139,16 @@ struct HomeView: View {
         }
     }
 
+    private var sourceTitle: String? {
+        library.sourceAlbum.map { $0.localizedTitle ?? "Album" }
+    }
+
     private var gridCaption: String {
+        if let sourceTitle {
+            return library.remaining == 0
+                ? "\(sourceTitle) Sorted"
+                : "\(library.remaining.formatted()) Photos to Sort in \(sourceTitle)"
+        }
         if library.remaining == 0 { return "All \(library.totalPhotos.formatted()) Photos Sorted" }
         return "\(library.remaining.formatted()) Photos to Sort"
     }
@@ -124,7 +182,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 6) {
             sectionHeader("Summary")
             VStack(spacing: 0) {
-                UtilityRow(symbol: "photo.on.rectangle", title: "Left to Sort", count: library.remaining)
+                UtilityRow(symbol: "photo.on.rectangle", title: "Left to Sort", count: library.libraryRemaining)
                 UtilityRow(symbol: "heart", title: "Kept", count: library.keptInPlaceCount)
                 UtilityRow(symbol: "rectangle.stack", title: "Added to Albums", count: library.filedTotal)
                 UtilityRow(symbol: "trash", title: "Deleted", count: library.deletedCount, showsDivider: false)
@@ -137,6 +195,14 @@ struct HomeView: View {
             sectionHeader("Sorting")
             VStack(spacing: 0) {
                 Button {
+                    showingSortFrom = true
+                } label: {
+                    UtilityRow(symbol: "photo.on.rectangle.angled", title: "Sort From",
+                               detail: sourceTitle ?? "All Photos", showsChevron: true)
+                }
+                .buttonStyle(.plain)
+
+                Button {
                     showingReview = true
                 } label: {
                     UtilityRow(symbol: "trash.circle", title: "Marked for Deletion",
@@ -145,10 +211,28 @@ struct HomeView: View {
                 .buttonStyle(.plain)
                 .disabled(library.toDelete.isEmpty)
 
+                if !pro.isPro {
+                    Button {
+                        showingPaywall = true
+                    } label: {
+                        UtilityRow(symbol: "sparkles", title: "Pare Pro",
+                                   detail: "Upgrade", showsChevron: true)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button {
+                    showingGoalPicker = true
+                } label: {
+                    UtilityRow(symbol: "target", title: "Daily Goal",
+                               detail: "\(dailyGoal) a day", showsChevron: true)
+                }
+                .buttonStyle(.plain)
+
                 Button {
                     showingAlbumPicker = true
                 } label: {
-                    UtilityRow(symbol: "arrow.up.square", title: "Swipe-Up Album",
+                    UtilityRow(symbol: "arrow.up.square", title: "Add to Album",
                                detail: library.targetAlbum?.localizedTitle ?? "None",
                                showsChevron: true, showsDivider: false)
                 }
@@ -172,8 +256,26 @@ struct HomeView: View {
                                                    set: { library.sortOrder = $0 })) {
                     ForEach(PhotoLibrary.SortOrder.allCases) { Text($0.rawValue).tag($0) }
                 }
-                Button("Choose Swipe-Up Album", systemImage: "rectangle.stack") {
+                // Named like the rows on the page, with the current choice below.
+                Button {
+                    showingSortFrom = true
+                } label: {
+                    Label {
+                        Text("Sort From")
+                        Text(sourceTitle ?? "All Photos")
+                    } icon: {
+                        Image(systemName: "photo.on.rectangle.angled")
+                    }
+                }
+                Button {
                     showingAlbumPicker = true
+                } label: {
+                    Label {
+                        Text("Add to Album")
+                        Text(library.targetAlbum?.localizedTitle ?? "None")
+                    } icon: {
+                        Image(systemName: "arrow.up.square")
+                    }
                 }
                 Divider()
                 Button("Show Kept Photos Again", systemImage: "arrow.counterclockwise") {
@@ -190,7 +292,7 @@ struct HomeView: View {
     /// Always-visible call to action pinned to the bottom of the page.
     private var sortButton: some View {
         let finished = library.remaining == 0
-        let title = finished ? "All Photos Sorted"
+        let title = finished ? (sourceTitle == nil ? "All Photos Sorted" : "Album Sorted")
             : library.sortedCount == 0 ? "Start Sorting" : "Continue Sorting"
 
         return VStack(spacing: 6) {
@@ -199,6 +301,7 @@ struct HomeView: View {
             } label: {
                 Label(title, systemImage: finished ? "checkmark" : "rectangle.stack.fill")
                     .font(.headline)
+                    .foregroundStyle(finished ? Color.secondary : Color.white)
                     .frame(maxWidth: .infinity, minHeight: 34)
             }
             .buttonStyle(.borderedProminent)
@@ -207,7 +310,9 @@ struct HomeView: View {
             .disabled(finished)
 
             if !finished {
-                Text("\(library.remaining.formatted()) photos left")
+                Text(sourceTitle.map { "\(library.remaining.formatted()) photos left in \($0)" }
+                     ?? "\(library.remaining.formatted()) photos left")
+                    .lineLimit(1)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .contentTransition(.numericText(value: Double(library.remaining)))
