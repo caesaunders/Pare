@@ -61,7 +61,30 @@ final class PhotoLibrary {
     /// The widget update in progress, so a newer one can replace it.
     @ObservationIgnored var widgetRefresh: Task<Void, Never>?
 
-    private var history: [(asset: PHAsset, decision: Decision, album: PHAssetCollection?)] = []
+    /// One undoable step: a single photo, or a whole group sorted at once.
+    private struct Step {
+        let asset: PHAsset
+        let decision: Decision
+        var album: PHAssetCollection?
+        /// For a group: every photo in it, and which were marked for deletion.
+        var group: [PHAsset] = []
+        var groupDeleted: Set<String> = []
+        /// For a group: its photos that were further along in line, taken
+        /// out when the group was sorted.
+        var removedFromQueue: [PHAsset] = []
+
+        /// Every photo this step sorted.
+        var ids: Set<String> {
+            group.isEmpty ? [asset.localIdentifier] : Set(group.map(\.localIdentifier))
+        }
+    }
+
+    private var history: [Step] = []
+    /// Photos like the current one: the rest of its burst, or shots taken
+    /// moments apart. Empty when it has none.
+    private(set) var currentGroup: [PHAsset] = []
+    @ObservationIgnored private let similarFinder = SimilarFinder()
+    @ObservationIgnored private var groupSearch: Task<Void, Never>?
     private var keptIDs: Set<String>
     /// Unsorted photos that aren't in the queue because they're outside the
     /// album being sorted. Keeps the library-wide progress right.
@@ -192,6 +215,7 @@ final class PhotoLibrary {
         }
         save()
         preheat()
+        findGroup()
         refreshWidgets()
     }
 
@@ -223,6 +247,7 @@ final class PhotoLibrary {
             unsortedElsewhere = max(unsortedElsewhere - 1, 0)
         }
         preheat()
+        findGroup()
     }
 
     // MARK: - Decisions
@@ -244,14 +269,54 @@ final class PhotoLibrary {
             filedTotal += 1
             change(asset, in: target, adding: true)
         }
-        history.append((asset, decision, album))
+        history.append(Step(asset: asset, decision: decision, album: album))
         index += 1
         save()
         preheat()
+        findGroup()
+    }
+
+    /// Sorts the current photo's whole group at once: the photos in
+    /// `deleting` are marked for deletion and the rest are kept.
+    func decideGroup(_ group: [PHAsset], deleting: Set<String>) {
+        guard let asset = current,
+              group.contains(where: { $0.localIdentifier == asset.localIdentifier }) else { return }
+        let ids = Set(group.map(\.localIdentifier))
+
+        // The group's other photos may be further along in line.
+        var removed: [PHAsset] = []
+        var position = index + 1
+        while position < queue.count {
+            if ids.contains(queue[position].localIdentifier) {
+                removed.append(queue.remove(at: position))
+            } else {
+                position += 1
+            }
+        }
+
+        for photo in group {
+            let id = photo.localIdentifier
+            if deleting.contains(id) {
+                toDelete.append(photo)
+                pendingDeleteIDs.append(id)
+            } else {
+                keptIDs.insert(id)
+            }
+        }
+        history.append(Step(asset: asset, decision: .keep, group: group,
+                            groupDeleted: deleting, removedFromQueue: removed))
+        index += 1
+        save()
+        preheat()
+        findGroup()
     }
 
     func undo() {
         guard let last = history.popLast() else { return }
+        if !last.group.isEmpty {
+            undoGroup(last)
+            return
+        }
         switch last.decision {
         case .keep:
             keptIDs.remove(last.asset.localIdentifier)
@@ -268,6 +333,38 @@ final class PhotoLibrary {
         }
         index -= 1
         save()
+        findGroup()
+    }
+
+    private func undoGroup(_ step: Step) {
+        let ids = step.ids
+        keptIDs.subtract(ids)
+        toDelete.removeAll { ids.contains($0.localIdentifier) }
+        pendingDeleteIDs.removeAll { ids.contains($0) }
+        index -= 1
+        queue.insert(contentsOf: step.removedFromQueue, at: min(index + 1, queue.count))
+        save()
+        preheat()
+        findGroup()
+    }
+
+    // MARK: - Similar photos
+
+    /// Looks for photos that go with the current one, in the background.
+    private func findGroup() {
+        groupSearch?.cancel()
+        currentGroup = []
+        guard let asset = current else { return }
+        let sorted = keptIDs.union(pendingDeleteIDs)
+        let finder = similarFinder
+        groupSearch = Task { [weak self] in
+            let group = await Task.detached(priority: .userInitiated) {
+                finder.group(for: asset, excluding: sorted)
+            }.value
+            guard !Task.isCancelled, let self,
+                  self.current?.localIdentifier == asset.localIdentifier else { return }
+            self.currentGroup = group
+        }
     }
 
     /// Takes a photo out of the delete queue and marks it as kept.
@@ -275,7 +372,7 @@ final class PhotoLibrary {
         toDelete.removeAll { $0.localIdentifier == asset.localIdentifier }
         pendingDeleteIDs.removeAll { $0 == asset.localIdentifier }
         keptIDs.insert(asset.localIdentifier)
-        history.removeAll { $0.asset.localIdentifier == asset.localIdentifier }
+        history.removeAll { $0.ids.contains(asset.localIdentifier) }
         save()
     }
 
@@ -291,8 +388,10 @@ final class PhotoLibrary {
         toDelete.removeAll { deleted.contains($0.localIdentifier) }
         pendingDeleteIDs.removeAll { deleted.contains($0) }
         deletedCount += deleted.count
-        totalPhotos = max(totalPhotos - deleted.count, 0)
-        history.removeAll { deleted.contains($0.asset.localIdentifier) }
+        // Burst frames other than the one iOS shows were never counted.
+        let counted = assets.filter { $0.burstIdentifier == nil || $0.representsBurst }.count
+        totalPhotos = max(totalPhotos - counted, 0)
+        history.removeAll { !$0.ids.isDisjoint(with: deleted) }
         save()
         refreshWidgets()
     }

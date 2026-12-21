@@ -11,6 +11,7 @@ Pare is an iPhone app for clearing out your photo library one photo at a time. S
 - **Progress:** a home page in the style of the Photos app shows how much of your library you've sorted, with counts for kept, added to albums and deleted.
 - **Picks up where you left off:** decisions are saved on the device, so photos you've already sorted don't come back.
 - **Sort order:** newest first, oldest first or random.
+- **Compare similar photos:** bursts and shots taken moments apart are grouped. Tap the group's label on the photo to see them side by side and pick which to keep. Free includes 5 comparisons a day; Pare Pro has no limit.
 - **Widgets:** a Progress widget for the Home Screen and Lock Screen, and an Up Next widget that shows a photo still to sort. Tap the photo to sort it straight away.
 
 ## Requirements
@@ -29,7 +30,7 @@ The simulator works too, but it only has a few sample photos.
 
 ## Privacy
 
-Pare works entirely on your device. It reads your photo library through Apple's Photos framework (PhotoKit) and doesn't upload, share or collect anything. Your sorting progress is stored on the device only. The widgets read a copy of your counts and a few small photo copies that Pare saves in its own storage on the device.
+Pare works entirely on your device. It reads your photo library through Apple's Photos framework (PhotoKit) and doesn't upload, share or collect anything. Similar photos are found on the device with Apple's Vision framework. Your sorting progress is stored on the device only. The widgets read a copy of your counts and a few small photo copies that Pare saves in its own storage on the device.
 
 ## Contributing
 
@@ -44,6 +45,8 @@ Pare/                         The app
 ├── HomeView.swift            Home page: photo grid, progress and counts
 ├── SortView.swift            The swiping screen
 ├── SwipeCard.swift           The draggable photo card and swipe feedback
+├── CompareView.swift         Bursts and similar photos side by side
+├── SimilarFinder.swift       Finds bursts and similar shots on the device
 ├── ReviewView.swift          Grid of photos marked for deletion
 ├── AlbumPickerView.swift     Choose or create the album a swipe up adds to
 ├── SortFromPickerView.swift  Choose the whole library or an album to sort

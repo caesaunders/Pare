@@ -45,7 +45,7 @@ extension PhotoCard where Overlay == EmptyView {
 
 /// The draggable photo. Swipe right to keep, left to delete, up to add it
 /// to the chosen album.
-struct SwipeCard: View {
+struct SwipeCard<Badge: View>: View {
     let asset: PHAsset
     /// The album a swipe up adds to, or nil if none is chosen yet.
     let albumName: String?
@@ -54,6 +54,8 @@ struct SwipeCard: View {
     /// Called when the user swipes up before choosing an album.
     let onNeedAlbum: () -> Void
     let onDecide: (Decision) -> Void
+    /// Shown in the photo's bottom corner, and hidden while dragging.
+    @ViewBuilder var badge: Badge
 
     @State private var offset: CGSize = .zero
     private let threshold: CGFloat = 110
@@ -62,6 +64,12 @@ struct SwipeCard: View {
         GeometryReader { geo in
             PhotoCard(asset: asset) {
                 swipeFeedback
+                    .overlay(alignment: .bottomTrailing) {
+                        badge
+                            .padding(Theme.Spacing.sm)
+                            .opacity(offset == .zero ? 1 : 0)
+                            .animation(.easeOut(duration: 0.15), value: offset == .zero)
+                    }
             }
             .offset(offset)
             .rotationEffect(.degrees(Double(offset.width / 22)), anchor: .bottom)
