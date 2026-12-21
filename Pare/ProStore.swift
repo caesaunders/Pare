@@ -4,7 +4,7 @@ import SwiftUI
 ///
 /// Purchases are switched off until the App Store products exist. While
 /// they're off, the paywall can be shown but nothing can be bought, and
-/// no limits are enforced.
+/// limits apply only in debug builds, so they can be tried out.
 ///
 /// Before switching purchases on:
 /// 1. Create the products in App Store Connect, using the IDs in `Plan`.
@@ -22,6 +22,19 @@ final class ProStore {
 
     /// How many photos a free user may sort each day, once limits are on.
     static let freeDailyLimit = 50
+
+    /// How many groups of similar photos a free user may compare each day.
+    static let freeDailyCompares = 5
+
+    /// Whether free limits apply. Always in debug builds, so they can be
+    /// tried out; in release builds, only once Pro can be bought.
+    static var limitsEnforced: Bool {
+        #if DEBUG
+        true
+        #else
+        purchasesEnabled
+        #endif
+    }
 
     static let termsURL: URL? = nil
     static let privacyURL: URL? = nil
@@ -65,6 +78,42 @@ final class ProStore {
     }
 
     private(set) var isPro = false
+
+    // MARK: - Comparing similar photos
+
+    private static let compareDayKey = "compareDay"
+    private static let compareCountKey = "compareCount"
+
+    /// The day the comparisons below were counted on, and how many.
+    private var compareDay = UserDefaults.standard.string(forKey: ProStore.compareDayKey)
+    private var compareCount = UserDefaults.standard.integer(forKey: ProStore.compareCountKey)
+
+    private static func today() -> String {
+        // The local date, so the count resets at the user's midnight.
+        let day = Calendar.current.dateComponents([.year, .month, .day], from: .now)
+        return "\(day.year ?? 0)-\(day.month ?? 0)-\(day.day ?? 0)"
+    }
+
+    /// Comparisons left today, or nil when there's no limit.
+    var comparesLeftToday: Int? {
+        guard Self.limitsEnforced, !isPro else { return nil }
+        let used = compareDay == Self.today() ? compareCount : 0
+        return max(Self.freeDailyCompares - used, 0)
+    }
+
+    var canCompare: Bool { comparesLeftToday.map { $0 > 0 } ?? true }
+
+    /// Counts a finished comparison toward today's free limit.
+    func recordCompare() {
+        let today = Self.today()
+        if compareDay != today {
+            compareDay = today
+            compareCount = 0
+        }
+        compareCount += 1
+        UserDefaults.standard.set(compareDay, forKey: Self.compareDayKey)
+        UserDefaults.standard.set(compareCount, forKey: Self.compareCountKey)
+    }
 
     var canPurchase: Bool { Self.purchasesEnabled }
 

@@ -5,6 +5,8 @@ import SwiftUI
 struct PaywallView: View {
     /// Called when the user closes the paywall or continues for free.
     let onClose: () -> Void
+    /// Why the paywall opened, shown in place of the usual subtitle.
+    var message: String? = nil
 
     @Environment(ProStore.self) private var pro
     @AppStorage(AppSettings.dailyGoalKey) private var dailyGoal = AppSettings.defaultDailyGoal
@@ -58,7 +60,7 @@ struct PaywallView: View {
                 .accessibilityHidden(true)
             Text("Pare Pro")
                 .font(.largeTitle.bold())
-            Text(subtitle)
+            Text(message ?? subtitle)
                 .font(.body)
                 .foregroundStyle(.secondary)
         }
@@ -79,8 +81,9 @@ struct PaywallView: View {
         VStack(alignment: .leading, spacing: 14) {
             FeatureRow(symbol: "infinity", title: "Unlimited daily sorting",
                        detail: "Free includes \(ProStore.freeDailyLimit) photos a day.")
-            FeatureRow(symbol: "square.on.square", title: "Find duplicates",
-                       detail: "Duplicate and similar photos, grouped for you.")
+            FeatureRow(symbol: "square.on.square", title: "Compare similar photos",
+                       detail: "Bursts and near-duplicates side by side, as often as you like. "
+                           + "Free includes \(ProStore.freeDailyCompares) a day.")
             FeatureRow(symbol: "camera.viewfinder", title: "Screenshots and blurry photos",
                        detail: "Sorted into their own piles to clear in one go.")
             FeatureRow(symbol: "internaldrive", title: "See space freed",

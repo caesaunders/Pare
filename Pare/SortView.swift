@@ -5,6 +5,7 @@ import SwiftUI
 /// add-to-album actions.
 struct SortView: View {
     @Environment(PhotoLibrary.self) private var library
+    @Environment(ProStore.self) private var pro
     @Environment(\.dismiss) private var dismiss
     @State private var fling: Decision?
     @State private var showingReview = false
@@ -12,6 +13,16 @@ struct SortView: View {
     /// Set when the user tried to file a photo before choosing an album:
     /// once they choose one, the photo goes straight there.
     @State private var fileAfterPicking = false
+    /// The group being compared, frozen while the comparison is open.
+    @State private var comparing: CompareGroup?
+    @State private var showingComparePaywall = false
+
+    private struct CompareGroup: Identifiable {
+        let photos: [PHAsset]
+        let startID: String
+        let comparesLeft: Int?
+        var id: String { startID }
+    }
 
     var body: some View {
         ZStack {
@@ -24,6 +35,20 @@ struct SortView: View {
         .sheet(isPresented: $showingReview) {
             ReviewView()
         }
+        .sheet(item: $comparing) { group in
+            CompareView(photos: group.photos, startingWith: group.startID,
+                        comparesLeft: group.comparesLeft) { deleting in
+                library.decideGroup(group.photos, deleting: deleting)
+                pro.recordCompare()
+            }
+        }
+        .fullScreenCover(isPresented: $showingComparePaywall) {
+            PaywallView(
+                onClose: { showingComparePaywall = false },
+                message: "You've compared \(ProStore.freeDailyCompares) groups of similar photos today. "
+                    + "Pare Pro lets you compare as many as you like."
+            )
+        }
         .sheet(isPresented: $showingAlbumPicker, onDismiss: { fileAfterPicking = false }) {
             AlbumPickerView {
                 if fileAfterPicking {
@@ -35,6 +60,45 @@ struct SortView: View {
                     }
                 }
             }
+        }
+    }
+
+    // MARK: - Similar photos
+
+    /// Shown on a photo that has similar shots; tap to compare them.
+    @ViewBuilder
+    private func similarBadge(for photo: PHAsset) -> some View {
+        let group = library.currentGroup
+        if group.count > 1 {
+            let isBurst = photo.burstIdentifier != nil
+            Button {
+                openCompare(group, from: photo)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: pro.canCompare ? "square.on.square" : "lock.fill")
+                    Text(isBurst ? "Burst · \(group.count)" : "\(group.count) Similar")
+                }
+                .textStyle(.captionStrong)
+                .foregroundStyle(Theme.photoChipInk)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(Theme.photoChip, in: Capsule())
+                .background(.ultraThinMaterial, in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(PressScaleStyle())
+            .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            .accessibilityLabel(isBurst ? "Compare \(group.count) burst photos" : "Compare \(group.count) similar photos")
+            .accessibilityHint(pro.canCompare ? "" : "Needs Pare Pro: today's free comparisons are used up")
+        }
+    }
+
+    private func openCompare(_ group: [PHAsset], from photo: PHAsset) {
+        if pro.canCompare {
+            comparing = CompareGroup(photos: group, startID: photo.localIdentifier,
+                                     comparesLeft: pro.comparesLeftToday)
+        } else {
+            showingComparePaywall = true
         }
     }
 
@@ -65,8 +129,10 @@ struct SortView: View {
                         albumName: library.targetAlbum?.localizedTitle,
                         fling: $fling,
                         onNeedAlbum: { chooseAlbum(thenFile: true) },
-                        onDecide: { library.decide($0) }
+                        onDecide: { library.decide($0) },
+                        badge: { similarBadge(for: current) }
                     )
+                    .animation(.easeOut(duration: 0.2), value: library.currentGroup.count)
                     .id(current.localIdentifier)
                 } else {
                     doneView
