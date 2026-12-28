@@ -10,7 +10,7 @@ import SwiftUI
 /// 1. Create the products in App Store Connect, using the IDs in `Plan`.
 /// 2. Load them with StoreKit 2 (`Product.products(for:)`) and show their
 ///    `displayPrice` instead of `placeholderPrice`.
-/// 3. Implement `purchase(_:)` and `restore()`, and keep `isPro` in step
+/// 3. Implement `purchase(_:)` and `restore()`, and keep `hasPurchased` in step
 ///    with `Transaction.currentEntitlements`.
 /// 4. Set `termsURL` and `privacyURL`; Apple requires both for subscriptions.
 /// 5. Only list features in the paywall that the app actually has.
@@ -77,7 +77,23 @@ final class ProStore {
         }
     }
 
-    private(set) var isPro = false
+    /// Whether the user has bought Pare Pro.
+    private(set) var hasPurchased = false
+
+    var isPro: Bool {
+        #if DEBUG
+        hasPurchased || debugPro
+        #else
+        hasPurchased
+        #endif
+    }
+
+    #if DEBUG
+    /// Debug builds only: turns Pro features on without buying, to try them.
+    var debugPro = UserDefaults.standard.bool(forKey: "debugPro") {
+        didSet { UserDefaults.standard.set(debugPro, forKey: "debugPro") }
+    }
+    #endif
 
     // MARK: - Comparing similar photos
 

@@ -11,6 +11,8 @@ struct HomeView: View {
     @Environment(PhotoLibrary.self) private var library
     @Environment(ProStore.self) private var pro
     @State private var showingPaywall = false
+    /// Why the paywall was opened, when it was for a particular feature.
+    @State private var paywallMessage: String?
     @AppStorage(AppSettings.dailyGoalKey) private var dailyGoal = AppSettings.defaultDailyGoal
     @State private var showingGoalPicker = false
     @State private var sorting = false
@@ -56,7 +58,7 @@ struct HomeView: View {
             SortFromPickerView()
         }
         .fullScreenCover(isPresented: $showingPaywall) {
-            PaywallView { showingPaywall = false }
+            PaywallView(onClose: { showingPaywall = false }, message: paywallMessage)
         }
         .sheet(isPresented: $showingGoalPicker) {
             NavigationStack {
@@ -125,10 +127,13 @@ struct HomeView: View {
                                            targetSize: CGSize(width: 250, height: 250),
                                            contentMode: .fill)
                             }
+                            .overlay(alignment: .bottomTrailing) {
+                                if asset.mediaType == .video { VideoLengthLabel(asset: asset) }
+                            }
                             .clipped()
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Photo to sort")
+                    .accessibilityLabel(asset.mediaType == .video ? "Video to sort" : "Photo to sort")
                 }
             }
 
@@ -143,14 +148,16 @@ struct HomeView: View {
         library.sourceAlbum.map { $0.localizedTitle ?? "Album" }
     }
 
+    private var kind: PhotoLibrary.MediaKind { library.mediaKind }
+
     private var gridCaption: String {
         if let sourceTitle {
             return library.remaining == 0
                 ? "\(sourceTitle) Sorted"
-                : "\(library.remaining.formatted()) Photos to Sort in \(sourceTitle)"
+                : "\(library.remaining.formatted()) \(kind.title) to Sort in \(sourceTitle)"
         }
-        if library.remaining == 0 { return "All \(library.totalPhotos.formatted()) Photos Sorted" }
-        return "\(library.remaining.formatted()) Photos to Sort"
+        if library.remaining == 0 { return "All \(library.totalPhotos.formatted()) \(kind.title) Sorted" }
+        return "\(library.remaining.formatted()) \(kind.title) to Sort"
     }
 
     // MARK: - Progress
@@ -168,7 +175,7 @@ struct HomeView: View {
                 .monospacedDigit()
                 .contentTransition(.numericText(value: Double(percent)))
             ProgressView(value: library.progress)
-            Text("\(library.sortedCount.formatted()) of \(library.totalPhotos.formatted()) photos on this \(UIDevice.current.model) sorted")
+            Text("\(library.sortedCount.formatted()) of \(library.totalPhotos.formatted()) \(kind.noun) on this \(UIDevice.current.model) sorted")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
@@ -202,6 +209,8 @@ struct HomeView: View {
                 }
                 .buttonStyle(.plain)
 
+                includeRow
+
                 Button {
                     showingReview = true
                 } label: {
@@ -213,7 +222,7 @@ struct HomeView: View {
 
                 if !pro.isPro {
                     Button {
-                        showingPaywall = true
+                        openPaywall()
                     } label: {
                         UtilityRow(symbol: "sparkles", title: "Pare Pro",
                                    detail: "Upgrade", showsChevron: true)
@@ -241,6 +250,48 @@ struct HomeView: View {
         }
     }
 
+    /// What to sort. With Pro, a menu of photos, videos or both; without
+    /// it, a row that says how many videos there are and opens the paywall.
+    @ViewBuilder
+    private var includeRow: some View {
+        if pro.isPro {
+            Menu {
+                includePicker
+            } label: {
+                UtilityRow(symbol: "square.stack", title: "Include",
+                           detail: kind.title, showsChevron: true)
+            }
+            .buttonStyle(.plain)
+        } else if library.videoCount > 0 {
+            Button {
+                openPaywall(message: "You have \(videoSummary). Sort them with Pare Pro, biggest first.")
+            } label: {
+                UtilityRow(symbol: "video", title: "Videos", detail: videoSummary,
+                           showsChevron: true, badge: "PRO")
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var includePicker: some View {
+        Picker("Include", selection: Binding(get: { library.mediaKind },
+                                             set: { library.mediaKind = $0 })) {
+            ForEach(PhotoLibrary.MediaKind.allCases) { Text($0.title).tag($0) }
+        }
+    }
+
+    /// "312 videos, 18.2 GB", or just the count while the size is measured.
+    private var videoSummary: String {
+        let count = library.videoCount == 1 ? "1 video" : "\(library.videoCount.formatted()) videos"
+        guard let bytes = library.videoBytes, bytes > 0 else { return count }
+        return "\(count), \(bytes.formatted(.byteCount(style: .file)))"
+    }
+
+    private func openPaywall(message: String? = nil) {
+        paywallMessage = message
+        showingPaywall = true
+    }
+
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
             .font(.title2.bold())
@@ -254,7 +305,32 @@ struct HomeView: View {
             Menu {
                 Picker("Order", selection: Binding(get: { library.sortOrder },
                                                    set: { library.sortOrder = $0 })) {
-                    ForEach(PhotoLibrary.SortOrder.allCases) { Text($0.rawValue).tag($0) }
+                    ForEach(PhotoLibrary.SortOrder.allCases.filter { pro.isPro || !$0.needsPro }) {
+                        Text($0.rawValue).tag($0)
+                    }
+                }
+                if pro.isPro {
+                    Menu {
+                        includePicker
+                    } label: {
+                        Label {
+                            Text("Include")
+                            Text(kind.title)
+                        } icon: {
+                            Image(systemName: "square.stack")
+                        }
+                    }
+                } else {
+                    Button {
+                        openPaywall(message: "Sort your biggest photos first and free up space faster with Pare Pro.")
+                    } label: {
+                        Label {
+                            Text("Largest First")
+                            Text("Pare Pro")
+                        } icon: {
+                            Image(systemName: "lock")
+                        }
+                    }
                 }
                 // Named like the rows on the page, with the current choice below.
                 Button {
@@ -282,6 +358,11 @@ struct HomeView: View {
                     confirmingReset = true
                 }
                 .disabled(library.keptCount == 0)
+                #if DEBUG
+                Divider()
+                Toggle("Pare Pro (Debug Only)", systemImage: "hammer",
+                       isOn: Binding(get: { pro.debugPro }, set: { pro.debugPro = $0 }))
+                #endif
             } label: {
                 Image(systemName: "ellipsis.circle")
             }
@@ -292,7 +373,7 @@ struct HomeView: View {
     /// Always-visible call to action pinned to the bottom of the page.
     private var sortButton: some View {
         let finished = library.remaining == 0
-        let title = finished ? (sourceTitle == nil ? "All Photos Sorted" : "Album Sorted")
+        let title = finished ? (sourceTitle == nil ? "All \(kind.title) Sorted" : "Album Sorted")
             : library.sortedCount == 0 ? "Start Sorting" : "Continue Sorting"
 
         return VStack(spacing: 6) {
@@ -310,8 +391,8 @@ struct HomeView: View {
             .disabled(finished)
 
             if !finished {
-                Text(sourceTitle.map { "\(library.remaining.formatted()) photos left in \($0)" }
-                     ?? "\(library.remaining.formatted()) photos left")
+                Text(sourceTitle.map { "\(library.remaining.formatted()) \(kind.noun) left in \($0)" }
+                     ?? "\(library.remaining.formatted()) \(kind.noun) left")
                     .lineLimit(1)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -336,6 +417,8 @@ private struct UtilityRow: View {
     var detail: String? = nil
     var showsChevron = false
     var showsDivider = true
+    /// A small label after the title, such as "PRO".
+    var badge: String? = nil
 
     @Environment(\.isEnabled) private var isEnabled
 
@@ -348,6 +431,14 @@ private struct UtilityRow: View {
             Text(title)
                 .font(.body)
                 .foregroundStyle(isEnabled ? .primary : .secondary)
+            if let badge {
+                Text(badge)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.tint, in: Capsule())
+            }
             Spacer(minLength: 8)
             if let count {
                 Text(count.formatted())

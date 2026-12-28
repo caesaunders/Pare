@@ -72,6 +72,9 @@ struct ReviewView: View {
                                            targetSize: CGSize(width: 300, height: 300),
                                            contentMode: .fill)
                             }
+                            .overlay(alignment: .bottomTrailing) {
+                                if asset.mediaType == .video { VideoLengthLabel(asset: asset) }
+                            }
                             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.sm, style: .continuous))
                     }
                     .buttonStyle(PressScaleStyle())

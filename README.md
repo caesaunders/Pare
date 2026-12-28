@@ -10,7 +10,8 @@ Pare is an iPhone app for clearing out your photo library one photo at a time. S
 - **Sort from an album:** sort your whole library, or just Favorites or one of your albums. Overall progress still counts the whole library.
 - **Progress:** a home page in the style of the Photos app shows how much of your library you've sorted, with counts for kept, added to albums and deleted.
 - **Picks up where you left off:** decisions are saved on the device, so photos you've already sorted don't come back.
-- **Sort order:** newest first, oldest first or random.
+- **Sort order:** newest first, oldest first or random. Pare Pro adds largest first.
+- **Videos (Pare Pro):** sort videos as well as photos, or videos alone. Videos play muted on the card, with their length and size.
 - **Compare similar photos:** bursts and shots taken moments apart are grouped. Tap the group's label on the photo to see them side by side and pick which to keep. Free includes 5 comparisons a day; Pare Pro has no limit.
 - **Widgets:** a Progress widget for the Home Screen and Lock Screen, and an Up Next widget that shows a photo still to sort. Tap the photo to sort it straight away.
 
@@ -47,6 +48,7 @@ Pare/                         The app
 ├── SwipeCard.swift           The draggable photo card and swipe feedback
 ├── CompareView.swift         Bursts and similar photos side by side
 ├── SimilarFinder.swift       Finds bursts and similar shots on the device
+├── VideoViews.swift          Video playback on the card, and video labels
 ├── ReviewView.swift          Grid of photos marked for deletion
 ├── AlbumPickerView.swift     Choose or create the album a swipe up adds to
 ├── SortFromPickerView.swift  Choose the whole library or an album to sort

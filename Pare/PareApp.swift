@@ -10,6 +10,9 @@ struct PareApp: App {
             ContentView()
                 .environment(library)
                 .environment(pro)
+                .onChange(of: pro.isPro, initial: true) { _, isPro in
+                    library.proUnlocked = isPro
+                }
         }
     }
 }
