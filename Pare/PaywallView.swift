@@ -81,6 +81,8 @@ struct PaywallView: View {
         VStack(alignment: .leading, spacing: 14) {
             FeatureRow(symbol: "infinity", title: "Unlimited daily sorting",
                        detail: "Free includes \(ProStore.freeDailyLimit) photos a day.")
+            FeatureRow(symbol: "video", title: "Sort videos",
+                       detail: "Swipe through your videos too, biggest first.")
             FeatureRow(symbol: "square.on.square", title: "Compare similar photos",
                        detail: "Bursts and near-duplicates side by side, as often as you like. "
                            + "Free includes \(ProStore.freeDailyCompares) a day.")
