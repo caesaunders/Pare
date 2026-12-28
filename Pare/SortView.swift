@@ -16,6 +16,8 @@ struct SortView: View {
     /// The group being compared, frozen while the comparison is open.
     @State private var comparing: CompareGroup?
     @State private var showingComparePaywall = false
+    /// Videos play without sound until the user turns it on.
+    @State private var videoMuted = true
 
     private struct CompareGroup: Identifiable {
         let photos: [PHAsset]
@@ -127,10 +129,17 @@ struct SortView: View {
                     SwipeCard(
                         asset: current,
                         albumName: library.targetAlbum?.localizedTitle,
+                        muted: videoMuted,
                         fling: $fling,
                         onNeedAlbum: { chooseAlbum(thenFile: true) },
                         onDecide: { library.decide($0) },
-                        badge: { similarBadge(for: current) }
+                        badge: {
+                            if current.mediaType == .video {
+                                VideoCardBadge(asset: current, muted: $videoMuted)
+                            } else {
+                                similarBadge(for: current)
+                            }
+                        }
                     )
                     .animation(.easeOut(duration: 0.2), value: library.currentGroup.count)
                     .id(current.localIdentifier)
@@ -269,9 +278,10 @@ struct SortView: View {
         VStack(spacing: Theme.Spacing.md) {
             Text("All caught up.")
                 .textStyle(.display)
+            let things = library.mediaKind == .photos ? "photo" : "photo and video"
             let reviewed = library.sourceAlbum == nil
-                ? "You've reviewed every photo."
-                : "You've reviewed every photo in \(library.sourceAlbum?.localizedTitle ?? "this album")."
+                ? "You've reviewed every \(things)."
+                : "You've reviewed every \(things) in \(library.sourceAlbum?.localizedTitle ?? "this album")."
             Text(library.toDelete.isEmpty
                  ? reviewed
                  : "\(reviewed) Look over the \(library.toDelete.count) you marked, then delete them.")

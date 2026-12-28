@@ -46,10 +46,19 @@ struct SortFromPickerView: View {
     }
 
     private func loadAlbums() {
-        // Empty albums, and albums of only videos, have nothing to sort.
+        // Empty albums, and albums with nothing of the kind being sorted,
+        // are left out.
         albums = library.sortableAlbums()
-            .map { ($0, PhotoLibrary.photos(in: $0).count) }
+            .map { ($0, library.items(in: $0).count) }
             .filter { $0.count > 0 }
+    }
+
+    private func countText(_ count: Int) -> String {
+        switch library.mediaKind {
+        case .photos: count == 1 ? "1 photo" : "\(count.formatted()) photos"
+        case .videos: count == 1 ? "1 video" : "\(count.formatted()) videos"
+        case .both: count == 1 ? "1 item" : "\(count.formatted()) items"
+        }
     }
 
     private func row(title: String, count: Int?, cover: PHAsset?, isSelected: Bool,
@@ -76,7 +85,7 @@ struct SortFromPickerView: View {
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     if let count {
-                        Text(count == 1 ? "1 photo" : "\(count.formatted()) photos")
+                        Text(countText(count))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }

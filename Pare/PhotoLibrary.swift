@@ -20,7 +20,45 @@ final class PhotoLibrary {
         case newest = "Newest first"
         case oldest = "Oldest first"
         case random = "Random"
+        /// Biggest files first. Pare Pro only.
+        case largest = "Largest first"
         var id: String { rawValue }
+
+        var needsPro: Bool { self == .largest }
+    }
+
+    /// What to sort. Videos are Pare Pro only.
+    enum MediaKind: String, CaseIterable, Identifiable {
+        case photos, videos, both
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .photos: "Photos"
+            case .videos: "Videos"
+            case .both: "Photos and Videos"
+            }
+        }
+
+        /// For sentences: "12 photos left".
+        var noun: String { title.lowercased() }
+
+        func includes(_ type: PHAssetMediaType) -> Bool {
+            switch self {
+            case .photos: type == .image
+            case .videos: type == .video
+            case .both: type == .image || type == .video
+            }
+        }
+
+        var predicate: NSPredicate {
+            switch self {
+            case .photos: NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+            case .videos: NSPredicate(format: "mediaType == %d", PHAssetMediaType.video.rawValue)
+            case .both: NSPredicate(format: "mediaType == %d OR mediaType == %d",
+                                    PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
+            }
+        }
     }
 
     private(set) var authorization: PHAuthorizationStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
@@ -40,8 +78,34 @@ final class PhotoLibrary {
     /// Again", since those photos go back in the queue; used only to split
     /// the sorted photos into kept and filed.
     private var filedCount = 0
+    /// The order chosen. Largest first falls back to newest first without Pro.
     var sortOrder: SortOrder = .newest {
         didSet { if oldValue != sortOrder { reload() } }
+    }
+
+    /// Whether Pare Pro features are on. The app keeps this in step with
+    /// ProStore; it decides whether videos and largest first can be used.
+    var proUnlocked = false {
+        didSet { if oldValue != proUnlocked { reload() } }
+    }
+
+    /// What the user chose to sort, used once Pro is on.
+    private var chosenMediaKind: MediaKind =
+        MediaKind(rawValue: UserDefaults.standard.string(forKey: "mediaKind") ?? "") ?? .both
+
+    /// What's being sorted: always photos without Pro.
+    var mediaKind: MediaKind {
+        get { proUnlocked ? chosenMediaKind : .photos }
+        set {
+            guard newValue != chosenMediaKind else { return }
+            chosenMediaKind = newValue
+            UserDefaults.standard.set(newValue.rawValue, forKey: "mediaKind")
+            reload()
+        }
+    }
+
+    private var effectiveOrder: SortOrder {
+        sortOrder.needsPro && !proUnlocked ? .newest : sortOrder
     }
 
     /// Editable albums in the user's library, for the swipe-up action.
@@ -147,13 +211,16 @@ final class PhotoLibrary {
         loadAlbums()
         let excluded = keptIDs.union(pendingDeleteIDs)
         let pendingIDs = pendingDeleteIDs
-        let order = sortOrder
+        let order = effectiveOrder
+        let kind = mediaKind
+        let knownSizes = fileSizes
         let sourceID = UserDefaults.standard.string(forKey: Self.sourceKey)
 
         Task.detached(priority: .userInitiated) {
             let options = PHFetchOptions()
             options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: order == .oldest)]
-            let result = PHAsset.fetchAssets(with: .image, options: options)
+            options.predicate = kind.predicate
+            let result = PHAsset.fetchAssets(with: options)
 
             var assets: [PHAsset] = []
             assets.reserveCapacity(result.count)
@@ -168,7 +235,6 @@ final class PhotoLibrary {
             if let sourceID,
                let album = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [sourceID],
                                                                    options: nil).firstObject {
-                options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
                 let inAlbum = PHAsset.fetchAssets(in: album, options: options)
                 var albumAssets: [PHAsset] = []
                 inAlbum.enumerateObjects { asset, _, _ in
@@ -180,6 +246,15 @@ final class PhotoLibrary {
             }
             if order == .random { assets.shuffle() }
 
+            // Largest first needs every file's size, read from its resources.
+            var sizes = knownSizes
+            if order == .largest {
+                for asset in assets where sizes[asset.localIdentifier] == nil {
+                    sizes[asset.localIdentifier] = PhotoLibrary.fileSize(of: asset)
+                }
+                assets.sort { (sizes[$0.localIdentifier] ?? 0) > (sizes[$1.localIdentifier] ?? 0) }
+            }
+
             let pending = PHAsset.fetchAssets(withLocalIdentifiers: pendingIDs, options: nil)
             var pendingAssets: [PHAsset] = []
             pending.enumerateObjects { asset, _, _ in pendingAssets.append(asset) }
@@ -189,14 +264,17 @@ final class PhotoLibrary {
             let total = result.count
             let loadedSource = source
             let loadedElsewhere = elsewhere
+            let loadedSizes = sizes
             await self.finishLoading(queue: loadedAssets, pending: loadedPending, total: total,
-                                     source: loadedSource, elsewhere: loadedElsewhere)
+                                     source: loadedSource, elsewhere: loadedElsewhere,
+                                     sizes: loadedSizes)
         }
     }
 
     private func finishLoading(queue assets: [PHAsset], pending pendingAssets: [PHAsset], total: Int,
-                               source: PHAssetCollection?, elsewhere: Int) {
+                               source: PHAssetCollection?, elsewhere: Int, sizes: [String: Int64]) {
         totalPhotos = total
+        fileSizes = sizes
         queue = assets
         sourceAlbum = source
         unsortedElsewhere = elsewhere
@@ -217,6 +295,7 @@ final class PhotoLibrary {
         preheat()
         findGroup()
         refreshWidgets()
+        measureVideos()
     }
 
     // MARK: - Opening from a widget
@@ -240,7 +319,7 @@ final class PhotoLibrary {
             queue.insert(asset, at: index)
         } else if !keptIDs.contains(photoID), !pendingDeleteIDs.contains(photoID),
                   let asset = PHAsset.fetchAssets(withLocalIdentifiers: [photoID], options: nil).firstObject,
-                  asset.mediaType == .image {
+                  mediaKind.includes(asset.mediaType) {
             // Outside the album being sorted: sort it now, and stop counting
             // it with the photos left elsewhere.
             queue.insert(asset, at: index)
@@ -354,7 +433,8 @@ final class PhotoLibrary {
     private func findGroup() {
         groupSearch?.cancel()
         currentGroup = []
-        guard let asset = current else { return }
+        // Only photos are grouped.
+        guard let asset = current, asset.mediaType == .image else { return }
         let sorted = keptIDs.union(pendingDeleteIDs)
         let finder = similarFinder
         groupSearch = Task { [weak self] in
@@ -420,17 +500,10 @@ final class PhotoLibrary {
         isMeasuringSize = true
 
         Task.detached(priority: .utility) {
-            // `fileSize` isn't in the public API, so check before reading it.
-            let fileSize = NSSelectorFromString("fileSize")
             var total: Int64 = 0
             let assets = PHAsset.fetchAssets(with: .image, options: nil)
             assets.enumerateObjects { asset, _, _ in
-                for resource in PHAssetResource.assetResources(for: asset)
-                    where resource.responds(to: fileSize) {
-                    if let size = resource.value(forKey: "fileSize") as? NSNumber {
-                        total += size.int64Value
-                    }
-                }
+                total += PhotoLibrary.fileSize(of: asset)
             }
             let measured = total
             await self.finishMeasuring(measured)
@@ -440,6 +513,62 @@ final class PhotoLibrary {
     private func finishMeasuring(_ bytes: Int64) {
         librarySize = bytes
         isMeasuringSize = false
+    }
+
+    /// File sizes worked out so far, by photo ID.
+    @ObservationIgnored private var fileSizes: [String: Int64] = [:]
+
+    /// The size of one photo or video, in bytes. Remembered once known.
+    func size(of asset: PHAsset) async -> Int64 {
+        if let known = fileSizes[asset.localIdentifier] { return known }
+        let size = await Task.detached(priority: .userInitiated) { PhotoLibrary.fileSize(of: asset) }.value
+        fileSizes[asset.localIdentifier] = size
+        return size
+    }
+
+    /// Adds up the sizes of a photo or video's files. PhotoKit has no
+    /// public size, so this reads each resource's `fileSize`, checking
+    /// first that it's there. Sizes are of full-size originals, some of
+    /// which may be stored only in iCloud.
+    nonisolated static func fileSize(of asset: PHAsset) -> Int64 {
+        let selector = NSSelectorFromString("fileSize")
+        var total: Int64 = 0
+        for resource in PHAssetResource.assetResources(for: asset) where resource.responds(to: selector) {
+            if let size = resource.value(forKey: "fileSize") as? NSNumber {
+                total += size.int64Value
+            }
+        }
+        return total
+    }
+
+    // MARK: - Videos
+
+    /// How many videos are in the library and their combined size, for
+    /// telling free users what Pare Pro would let them sort.
+    private(set) var videoCount = 0
+    private(set) var videoBytes: Int64?
+    @ObservationIgnored private var isMeasuringVideos = false
+
+    private func measureVideos() {
+        guard hasAccess, !isMeasuringVideos else { return }
+        // Measure again only when the number of videos has changed.
+        let count = PHAsset.fetchAssets(with: .video, options: nil).count
+        guard videoBytes == nil || count != videoCount else { return }
+        isMeasuringVideos = true
+        Task.detached(priority: .utility) {
+            let videos = PHAsset.fetchAssets(with: .video, options: nil)
+            var total: Int64 = 0
+            videos.enumerateObjects { video, _, _ in total += PhotoLibrary.fileSize(of: video) }
+            let count = videos.count
+            let bytes = total
+            await self.finishMeasuringVideos(count: count, bytes: bytes)
+        }
+    }
+
+    private func finishMeasuringVideos(count: Int, bytes: Int64) {
+        videoCount = count
+        videoBytes = bytes
+        isMeasuringVideos = false
     }
 
     // MARK: - Albums
@@ -479,10 +608,11 @@ final class PhotoLibrary {
         return result
     }
 
-    /// Photos in an album, newest first, not counting videos.
-    static func photos(in album: PHAssetCollection) -> PHFetchResult<PHAsset> {
+    /// What can be sorted in an album, newest first: photos, and videos
+    /// with Pare Pro.
+    func items(in album: PHAssetCollection) -> PHFetchResult<PHAsset> {
         let options = PHFetchOptions()
-        options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+        options.predicate = mediaKind.predicate
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         return PHAsset.fetchAssets(in: album, options: options)
     }

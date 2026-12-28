@@ -5,6 +5,9 @@ import SwiftUI
 /// system's one photo shadow.
 struct PhotoCard<Overlay: View>: View {
     let asset: PHAsset
+    /// Plays a video on a loop, over its still image.
+    var playsVideo = false
+    var muted = true
     @ViewBuilder var overlay: Overlay
 
     var body: some View {
@@ -12,6 +15,12 @@ struct PhotoCard<Overlay: View>: View {
             .aspectRatio(aspectRatio, contentMode: .fit)
             .overlay {
                 AssetImage(asset: asset, contentMode: .fill)
+            }
+            .overlay {
+                if playsVideo && asset.mediaType == .video {
+                    LoopingVideoView(asset: asset, muted: muted)
+                        .allowsHitTesting(false)
+                }
             }
             .overlay { overlay }
             .overlay(alignment: .bottomLeading) {
@@ -49,6 +58,8 @@ struct SwipeCard<Badge: View>: View {
     let asset: PHAsset
     /// The album a swipe up adds to, or nil if none is chosen yet.
     let albumName: String?
+    /// For a video: whether it plays without sound.
+    var muted = true
     /// Set by the buttons to fling the card away without dragging.
     @Binding var fling: Decision?
     /// Called when the user swipes up before choosing an album.
@@ -62,7 +73,7 @@ struct SwipeCard<Badge: View>: View {
 
     var body: some View {
         GeometryReader { geo in
-            PhotoCard(asset: asset) {
+            PhotoCard(asset: asset, playsVideo: true, muted: muted) {
                 swipeFeedback
                     .overlay(alignment: .bottomTrailing) {
                         badge
